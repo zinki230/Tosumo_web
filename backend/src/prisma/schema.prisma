@@ -42,6 +42,19 @@ model User {
   createdInstitutions Institution[] @relation("CreatedInstitutions")
 }
 
+model Locality {
+  id        String    @id
+  nameLocal String
+  nameEn    String?
+  level     String
+  parentId  String?
+  parent    Locality? @relation("LocalityHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children  Locality[] @relation("LocalityHierarchy")
+
+  @@index([level])
+  @@index([parentId])
+}
+
 model Device {
   id        String   @id @default(cuid())
   userId    String

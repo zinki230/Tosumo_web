@@ -12,6 +12,16 @@ export class AuthController {
     try {
       const input = registerSchema.parse(req.body);
       const result = await authService.register(input);
+      await auditService.log({
+        userId: result.user.id,
+        action: 'register',
+        entity: result.user.role === 'patient' ? 'patient' : result.user.role,
+        entityId: result.user.id,
+        description: `Création du compte ${result.user.role}`,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent')?.slice(0, 512),
+        metadata: { role: result.user.role, channel: 'mobile_or_api' },
+      });
       res.status(201).json({ success: true, message: 'Registration successful', data: result });
     } catch (error) {
       next(error);
@@ -174,6 +184,7 @@ export class AuthController {
     try {
       const input = registerInstitutionSchema.parse(req.body);
       const result = await authService.registerInstitution(input);
+      await auditService.log({ userId: result.user.id, action: 'register', entity: 'institution', entityId: result.user.institutionId, description: `Inscription de l’établissement ${result.user.institutionName}`, ipAddress: req.ip, userAgent: req.get('user-agent')?.slice(0, 512), metadata: { role: result.user.role, channel: 'web' } });
       res.status(201).json({ 
         success: true, 
         message: 'Institution registration submitted', 

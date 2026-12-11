@@ -27,9 +27,25 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
   final _month = TextEditingController();
   final _year = TextEditingController();
   String? _gender;
-  String _city = 'Yaounde';
+  String _city = 'Yaoundé';
+  List<String> _cities = const ['Yaoundé', 'Douala'];
   bool _saving = false;
   String? _error;
+
+  @override
+  void initState() { super.initState(); _loadCities(); }
+
+  Future<void> _loadCities() async {
+    try {
+      final response = await ref.read(apiClientProvider).get('/api/v1/institutions/localities');
+      final payload = response.data;
+      final subdivisions = payload is Map ? payload['subdivision'] : null;
+      if (subdivisions is List) {
+        final names = subdivisions.map((item) => item is Map ? item['name_local']?.toString() ?? '' : '').where((name) => name.isNotEmpty).toSet().toList()..sort();
+        if (mounted && names.isNotEmpty) setState(() { _cities = names; if (!_cities.contains(_city)) _city = _cities.first; });
+      }
+    } catch (_) { /* Keep the common-city fallback when offline. */ }
+  }
 
   @override
   void dispose() {
@@ -171,10 +187,7 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
                   labelText: t?.t('registration.city') ?? 'Ville',
                   prefixIcon: const Icon(LucideIcons.mapPin, size: 16),
                 ),
-                items: const [
-                  DropdownMenuItem(value: 'Yaounde', child: Text('Yaoundé')),
-                  DropdownMenuItem(value: 'Douala', child: Text('Douala')),
-                ],
+                items: _cities.map((city) => DropdownMenuItem(value: city, child: Text(city))).toList(),
                 onChanged: (v) => setState(() => _city = v ?? 'Yaounde'),
               ),
               const SizedBox(height: 16),

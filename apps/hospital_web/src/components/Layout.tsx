@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   ClipboardList,
   BadgeCheck,
+  Building2,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { authApi } from '../services/api'
@@ -24,6 +25,7 @@ const NAV = [
   { to: '/patients', label: 'Patients', icon: Users },
   { to: '/rendez-vous', label: 'Rendez-vous', icon: CalendarDays, adminOnly: true },
   { to: '/comptes', label: 'Comptes', icon: ShieldCheck, adminOnly: true },
+  { to: '/etablissements', label: 'Établissements', icon: Building2, adminOnly: true },
   { to: '/verifications', label: 'Vérifier les médecins', icon: BadgeCheck, adminOnly: true },
   { to: '/journal', label: 'Journal d’audit', icon: ClipboardList, adminOnly: true },
 ]

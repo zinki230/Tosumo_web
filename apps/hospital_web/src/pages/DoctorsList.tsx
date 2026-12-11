@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { UserPlus, Stethoscope, Clock, CheckCircle, XCircle } from 'lucide-react'
-import { adminApi, institutionsApi } from '../services/api'
+import { UserPlus, Stethoscope, Clock, CheckCircle, XCircle, Pencil, Download, Save, X } from 'lucide-react'
+import { adminApi } from '../services/api'
 import { PageHeader, PageLoader, ErrorBanner, Avatar, Badge } from '../components/ui'
 
 interface Doctor {
@@ -25,6 +25,9 @@ export default function DoctorsList() {
   const [doctors, setDoctors] = useState<Doctor[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [editing, setEditing] = useState<Doctor | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [editData, setEditData] = useState<Record<string, string>>({})
   const isSystemAdmin = ['admin', 'superadmin'].includes((() => { try { return JSON.parse(localStorage.getItem('tosumo_user') ?? '{}').role } catch { return '' } })())
 
   useEffect(() => {
@@ -33,7 +36,7 @@ export default function DoctorsList() {
 
   const loadDoctors = async () => {
     try {
-      if (isSystemAdmin) {
+      {
         const data = await adminApi.doctors()
         setDoctors(data.map((doctor) => ({
           ...doctor,
@@ -41,12 +44,10 @@ export default function DoctorsList() {
           phone: doctor.user?.phone ?? '',
           email: doctor.user?.email ?? '',
           isActive: doctor.user?.isActive ?? false,
-          lastLoginAt: null,
+          lastLoginAt: doctor.user?.lastLoginAt ?? null,
           role: 'Médecin',
-          isPrimary: false,
-        })))
-      } else {
-        setDoctors(await institutionsApi.getDoctors())
+          isPrimary: Boolean(doctor.institutions?.[0]?.institution?.id),
+        } as Doctor)))
       }
     } catch (err: any) {
       setError('Impossible de charger la liste des médecins')
@@ -54,6 +55,22 @@ export default function DoctorsList() {
     } finally {
       setLoading(false)
     }
+  }
+
+  async function saveDoctor() {
+    if (!editing) return
+    setSaving(true); setError('')
+    try {
+      await adminApi.updateDoctor(editing.id, { ...editData, yearsOfExperience: Number(editData.yearsOfExperience || 0), consultationFee: Number(editData.consultationFee || 0), languages: editData.languages.split(',').map((v) => v.trim()).filter(Boolean) })
+      await loadDoctors(); setEditing(null)
+    } catch (err: any) { setError(err.response?.data?.message || 'La fiche médecin n’a pas pu être mise à jour.') }
+    finally { setSaving(false) }
+  }
+
+  function exportCsv() {
+    const rows = [['Nom', 'Téléphone', 'Email', 'Spécialité', 'Licence', 'Ville', 'Établissement', 'Vérifié', 'Actif'], ...doctors.map((d) => [d.fullName, d.phone, d.email, d.specialty, d.licenseNumber, (d as any).city || '', (d as any).institutions?.[0]?.institution?.name || '', String(d.isVerified), String(d.isActive)])]
+    const csv = rows.map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n')
+    const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' })); link.download = 'tosumo-medecins.csv'; link.click(); URL.revokeObjectURL(link.href)
   }
 
   if (loading) {
@@ -68,6 +85,7 @@ export default function DoctorsList() {
     <div className="p-6 max-w-6xl mx-auto">
       <div className="flex items-center justify-between mb-6">
         <PageHeader title="Médecins" subtitle={isSystemAdmin ? 'Consultez les praticiens enregistrés sur TOSUMO.' : 'Gérez les comptes des médecins de votre établissement'} />
+        <button onClick={exportCsv} disabled={!doctors.length} className="btn-secondary"><Download size={15} />CSV</button>
         {!isSystemAdmin && <Link
           to="/medecins/nouveau"
           className="flex items-center gap-2 px-4 py-2.5 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors font-medium"
@@ -107,9 +125,12 @@ export default function DoctorsList() {
                   <th className="px-5 py-3 font-medium">Médecin</th>
                   <th className="px-5 py-3 font-medium">Contact</th>
                   <th className="px-5 py-3 font-medium">Spécialité</th>
+                  <th className="px-5 py-3 font-medium">Ville / établissement</th>
+                  <th className="px-5 py-3 font-medium">Tarif</th>
                   <th className="px-5 py-3 font-medium">N° Licence</th>
                   <th className="px-5 py-3 font-medium">Statut</th>
                   <th className="px-5 py-3 font-medium">Dernière connexion</th>
+                  <th className="px-5 py-3 font-medium">Fiche</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
@@ -131,6 +152,8 @@ export default function DoctorsList() {
                       )}
                     </td>
                     <td className="px-5 py-4 text-slate-600">{doctor.specialty}</td>
+                    <td className="px-5 py-4 text-slate-600">{[(doctor as any).city, (doctor as any).institutions?.[0]?.institution?.name].filter(Boolean).join(' · ') || '—'}</td>
+                    <td className="px-5 py-4 text-slate-600">{Number((doctor as any).consultationFee ?? 0).toLocaleString('fr-FR')} FCFA</td>
                     <td className="px-5 py-4">
                       <span className="font-mono text-xs text-slate-600">{doctor.licenseNumber}</span>
                     </td>
@@ -164,6 +187,7 @@ export default function DoctorsList() {
                         <span className="text-slate-400 text-xs">Jamais connecté</span>
                       )}
                     </td>
+                    <td className="px-5 py-4"><button onClick={() => { setEditing(doctor); setEditData({ firstName: doctor.firstName, lastName: doctor.lastName, title: (doctor as any).title || '', specialty: doctor.specialty, licenseNumber: doctor.licenseNumber, yearsOfExperience: String((doctor as any).yearsOfExperience ?? 0), consultationFee: String((doctor as any).consultationFee ?? 0), bio: (doctor as any).bio || '', address: (doctor as any).address || '', city: (doctor as any).city || '', region: (doctor as any).region || '', languages: ((doctor as any).languages || []).join(', '), profilePhotoUrl: (doctor as any).profilePhotoUrl || '', phone: doctor.phone, email: doctor.email }) }} className="btn-secondary"><Pencil size={14} />Modifier</button></td>
                   </tr>
                 ))}
               </tbody>
@@ -177,6 +201,7 @@ export default function DoctorsList() {
           </div>
         </div>
       )}
+      {editing && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"><section className="card max-h-[90vh] w-full max-w-3xl overflow-y-auto p-6"><div className="mb-5 flex justify-between"><div><h2 className="text-lg font-semibold">Modifier la fiche médecin</h2><p className="text-sm text-slate-500">Les coordonnées et informations mobiles restent dans la même fiche.</p></div><button onClick={() => setEditing(null)}><X /></button></div><div className="grid gap-4 sm:grid-cols-2">{[['title','Titre'],['firstName','Prénom'],['lastName','Nom'],['specialty','Spécialité'],['licenseNumber','Numéro de licence'],['yearsOfExperience','Années d’expérience'],['consultationFee','Tarif consultation'],['phone','Téléphone'],['email','Email'],['address','Adresse'],['city','Ville'],['region','Région'],['languages','Langues (séparées par des virgules)'],['profilePhotoUrl','URL photo']].map(([key,label]) => <label key={key} className="text-sm text-slate-600">{label}<input className="input mt-1" value={editData[key] ?? ''} onChange={(event) => setEditData((v) => ({ ...v, [key]: event.target.value }))} /></label>)}<label className="text-sm text-slate-600 sm:col-span-2">Biographie<textarea className="input mt-1 min-h-24" value={editData.bio ?? ''} onChange={(event) => setEditData((v) => ({ ...v, bio: event.target.value }))} /></label></div><div className="mt-5 flex justify-end gap-2"><button onClick={() => setEditing(null)} className="btn-secondary">Annuler</button><button onClick={() => void saveDoctor()} disabled={saving} className="btn-primary"><Save size={15} />{saving ? 'Enregistrement…' : 'Enregistrer'}</button></div></section></div>}
     </div>
   )
 }

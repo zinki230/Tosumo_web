@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Users, ChevronDown } from 'lucide-react'
+import { Users, ChevronDown, Download } from 'lucide-react'
 import { getApiErrorMessage, patientsApi, trackingApi, type Patient } from '../services/api'
 import {
   PageHeader,
@@ -119,12 +119,18 @@ export default function PatientsList() {
     return list
   }, [rows, search, filterVerified, filterDoctor])
 
+  function exportCsv() {
+    const data = [['Nom', 'Téléphone', 'Email', 'NIN', 'Naissance', 'Genre', 'Ville', 'Vérifié', 'Conditions', 'Allergies'], ...filtered.map((p) => [p.fullName, p.phone ?? '', p.email ?? '', p.nin ?? '', p.dateOfBirth ?? '', p.gender ?? '', p.city ?? '', String(p.isVerified), p.chronicConditions.join(', '), p.allergies.join(', ')])]
+    const csv = data.map((row) => row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(';')).join('\r\n')
+    const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' })); link.download = 'tosumo-patients.csv'; link.click(); URL.revokeObjectURL(link.href)
+  }
+
   return (
     <div className="p-6 max-w-7xl mx-auto">
-      <PageHeader
+      <div className="mb-5 flex flex-wrap items-start justify-between gap-3"><PageHeader
         title="Patients"
         subtitle={`${filtered.length} patient${filtered.length !== 1 ? 's' : ''}`}
-      />
+      /><button onClick={exportCsv} disabled={!filtered.length} className="btn-secondary"><Download size={15} />Exporter CSV</button></div>
 
       {error && <div className="mb-4"><ErrorBanner message={error} /></div>}
       {trackingWarning && !error && (

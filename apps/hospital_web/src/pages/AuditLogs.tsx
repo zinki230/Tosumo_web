@@ -9,6 +9,13 @@ const ACTION_LABELS: Record<string, string> = {
   verify_doctor: 'Médecin validé',
   reject_doctor: 'Médecin refusé',
   create_doctor: 'Compte médecin créé',
+  create_staff: 'Compte staff créé',
+  change_role: 'Rôle utilisateur modifié',
+  register: 'Nouveau compte créé',
+  update_doctor: 'Fiche médecin modifiée',
+  create_institution: 'Établissement créé',
+  update_institution: 'Établissement modifié',
+  delete_institution: 'Établissement archivé',
   login: 'Connexion administrateur',
   logout: 'Déconnexion administrateur',
 }

@@ -19,7 +19,7 @@
     }
   },
   "deploy": {
-    "startCommand": "node backend/dist/server.js",
+    "startCommand": "cd backend && npm run prisma:migrate && node dist/server.js",
     "inputs": [
       "...",
       { "step": "build", "include": ["backend/dist"] }

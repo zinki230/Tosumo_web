@@ -183,7 +183,20 @@ export interface AdminDoctor {
   isVerified: boolean
   verifiedAt?: string | null
   createdAt: string
-  user?: { email?: string | null; phone?: string | null; isActive?: boolean }
+  title?: string | null
+  bio?: string | null
+  profilePhotoUrl?: string | null
+  consultationFee?: number
+  yearsOfExperience?: number
+  address?: string | null
+  city?: string | null
+  region?: string | null
+  languages?: string[]
+  education?: unknown
+  certifications?: unknown
+  documents?: unknown
+  user?: { email?: string | null; phone?: string | null; isActive?: boolean; lastLoginAt?: string | null }
+  institutions?: Array<{ institution?: { id?: string; name?: string; city?: string; region?: string } }>
 }
 
 export interface AdminAppointment {
@@ -226,6 +239,9 @@ export const adminApi = {
   },
   users: async () => (unwrapAdminData(await client.get('/admin/users')) as AdminUser[]) ?? [],
   toggleUserStatus: async (id: string) => client.put(`/admin/users/${id}/toggle-status`),
+  updateUserRole: async (id: string, role: string) => client.put(`/admin/users/${id}/role`, { role }),
+  createStaff: async (data: { email: string; phone: string; password: string; role: string; institutionId?: string }) => client.post('/admin/staff', data),
+  updateDoctor: async (id: string, data: Record<string, unknown>) => client.put(`/doctors/admin/${id}`, data),
   doctors: async (verified?: boolean) => (unwrapAdminData(await client.get('/admin/doctors', {
     params: verified === undefined ? {} : { isVerified: verified },
   })) as AdminDoctor[]) ?? [],
@@ -239,6 +255,15 @@ export const adminApi = {
 
 // ── Institutions ─────────────────────────────────────────────────────────────
 export const institutionsApi = {
+  managed: async (): Promise<Institution[]> => (unwrapAdminData(await client.get('/institutions/manage')) as Institution[]) ?? [],
+  createManaged: async (data: Partial<Institution>) => client.post('/institutions/manage', data),
+  updateManaged: async (id: string, data: Partial<Institution>) => client.put(`/institutions/manage/${id}`, data),
+  deleteManaged: async (id: string) => client.delete(`/institutions/manage/${id}`),
+  localities: async () => {
+    const response = await client.get('/institutions/localities')
+    const data = response.data?.data ?? response.data
+    return data as { region: Array<{ id: string; name_local: string }>; division: Array<{ id: string; name_local: string; parent_id: string }>; subdivision: Array<{ id: string; name_local: string; parent_id: string }> }
+  },
   list: async (): Promise<Institution[]> => {
     const res = await client.get('/institutions', { params: { limit: 200 } })
     const raw: unknown[] = res.data?.data?.institutions ?? res.data?.data ?? res.data ?? []

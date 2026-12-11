@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Search, Shield, UserRound, RefreshCw, Power } from 'lucide-react'
-import { adminApi, type AdminUser } from '../services/api'
+import { Search, Shield, UserRound, RefreshCw, Power, Download, UserPlus } from 'lucide-react'
+import { adminApi, institutionsApi, type AdminUser, type Institution } from '../services/api'
 import { Badge, ErrorBanner, PageHeader, PageLoader, formatDate } from '../components/ui'
 
 const roleLabel: Record<string, string> = {
@@ -8,6 +8,8 @@ const roleLabel: Record<string, string> = {
 }
 
 export default function AdminUsers() {
+  let isSuperadmin = false
+  try { isSuperadmin = JSON.parse(localStorage.getItem('tosumo_user') ?? '{}')?.role === 'superadmin' } catch { isSuperadmin = false }
   const [users, setUsers] = useState<AdminUser[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState<string | null>(null)
@@ -15,6 +17,9 @@ export default function AdminUsers() {
   const [search, setSearch] = useState('')
   const [role, setRole] = useState('')
   const [status, setStatus] = useState('')
+  const [staffOpen, setStaffOpen] = useState(false)
+  const [institutions, setInstitutions] = useState<Institution[]>([])
+  const [staff, setStaff] = useState({ email: '', phone: '', password: '', role: 'admin', institutionId: '' })
   const load = useCallback(async () => {
     setLoading(true); setError('')
     try { setUsers(await adminApi.users()) }
@@ -22,6 +27,7 @@ export default function AdminUsers() {
     finally { setLoading(false) }
   }, [])
   useEffect(() => { void load() }, [load])
+  useEffect(() => { void institutionsApi.managed().then(setInstitutions).catch(() => setInstitutions([])) }, [])
 
   const filtered = useMemo(() => users.filter((user) => {
     const term = search.trim().toLowerCase()
@@ -40,8 +46,25 @@ export default function AdminUsers() {
     finally { setSaving(null) }
   }
 
+  async function changeRole(user: AdminUser, nextRole: string) {
+    setSaving(user.id); setError('')
+    try { await adminApi.updateUserRole(user.id, nextRole); setUsers((items) => items.map((item) => item.id === user.id ? { ...item, role: nextRole } : item)) }
+    catch (err: any) { setError(err.response?.data?.message || 'Le rôle n’a pas pu être modifié.') }
+    finally { setSaving(null) }
+  }
+  async function createStaff(event: React.FormEvent) {
+    event.preventDefault(); setError(''); setSaving('new')
+    try { await adminApi.createStaff(staff); setStaffOpen(false); setStaff({ email: '', phone: '', password: '', role: 'admin', institutionId: '' }); await load() }
+    catch (err: any) { setError(err.response?.data?.message || 'Le compte d’équipe n’a pas pu être créé.') }
+    finally { setSaving(null) }
+  }
+  function exportCsv() {
+    const csv = [['Email', 'Téléphone', 'Rôle', 'Actif', 'Email vérifié', 'Créé le'], ...filtered.map((u) => [u.email ?? '', u.phone ?? '', u.role, String(u.isActive), String(u.isEmailVerified), u.createdAt])].map((row) => row.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\r\n')
+    const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' })); link.download = 'tosumo-comptes.csv'; link.click(); URL.revokeObjectURL(link.href)
+  }
+
   return <div className="mx-auto max-w-7xl p-5 md:p-8">
-    <PageHeader title="Comptes utilisateurs" subtitle="Consultez les comptes patient, médecin et administration." />
+    <div className="mb-5 flex flex-wrap items-start justify-between gap-3"><PageHeader title="Comptes utilisateurs" subtitle="Gérez les patients, les praticiens et les accès du personnel." /><div className="flex gap-2"><button className="btn-secondary" onClick={exportCsv}><Download size={15} />Exporter CSV</button><button className="btn-primary" onClick={() => { setStaff({ ...staff, role: isSuperadmin ? 'admin' : 'institution_admin' }); setStaffOpen(true) }}><UserPlus size={15} />Créer un compte staff</button></div></div>
     <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
       {[['Tous les comptes', users.length], ['Patients', users.filter((u) => u.role === 'patient').length], ['Médecins', users.filter((u) => u.role === 'doctor').length], ['Comptes actifs', users.filter((u) => u.isActive).length]].map(([label, value]) => <div key={String(label)} className="card p-4"><p className="text-xs text-slate-500">{label}</p><p className="mt-1 text-2xl font-bold text-slate-900">{value}</p></div>)}
     </div>
@@ -54,10 +77,11 @@ export default function AdminUsers() {
         <button className="btn-secondary justify-center" onClick={() => void load()} aria-label="Actualiser"><RefreshCw size={16} /></button>
       </div>
       {loading ? <div className="p-10"><PageLoader /></div> : filtered.length === 0 ? <div className="p-12 text-center text-sm text-slate-500">Aucun compte ne correspond à ces filtres.</div> : <div className="overflow-x-auto"><table className="w-full text-sm">
-        <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr><th className="px-5 py-3">Compte</th><th className="px-5 py-3">Rôle</th><th className="px-5 py-3">Vérification email</th><th className="px-5 py-3">Créé le</th><th className="px-5 py-3">Dernière connexion</th><th className="px-5 py-3">Accès</th><th className="px-5 py-3">Action</th></tr></thead>
-        <tbody className="divide-y divide-slate-100">{filtered.map((user) => <tr key={user.id} className="hover:bg-slate-50/70"><td className="px-5 py-4"><div className="flex items-center gap-3"><div className="rounded-full bg-primary-50 p-2 text-primary-700"><UserRound size={16} /></div><div><p className="font-medium text-slate-900">{user.email || user.phone || 'Contact non renseigné'}</p><p className="font-mono text-[10px] text-slate-400">{user.id}</p></div></div></td><td className="px-5 py-4"><Badge variant={user.role === 'admin' || user.role === 'superadmin' ? 'blue' : user.role === 'doctor' ? 'blue' : 'gray'}><Shield size={12} />{roleLabel[user.role] ?? user.role}</Badge></td><td className="px-5 py-4"><Badge variant={user.isEmailVerified ? 'green' : 'yellow'}>{user.isEmailVerified ? 'Vérifié' : 'À vérifier'}</Badge></td><td className="px-5 py-4 text-slate-600">{formatDate(user.createdAt)}</td><td className="px-5 py-4 text-slate-600">{formatDate(user.lastLoginAt ?? undefined)}</td><td className="px-5 py-4"><Badge variant={user.isActive ? 'green' : 'red'}>{user.isActive ? 'Actif' : 'Suspendu'}</Badge></td><td className="px-5 py-4"><button onClick={() => void toggle(user)} disabled={saving === user.id} className={user.isActive ? 'btn-secondary text-red-700' : 'btn-secondary text-green-700'}><Power size={14} />{saving === user.id ? 'Mise à jour…' : user.isActive ? 'Suspendre' : 'Réactiver'}</button></td></tr>)}</tbody>
+        <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr><th className="px-5 py-3">Compte</th><th className="px-5 py-3">Rôle / permission</th><th className="px-5 py-3">Vérification email</th><th className="px-5 py-3">Créé le</th><th className="px-5 py-3">Dernière connexion</th><th className="px-5 py-3">Accès</th><th className="px-5 py-3">Action</th></tr></thead>
+        <tbody className="divide-y divide-slate-100">{filtered.map((user) => <tr key={user.id} className="hover:bg-slate-50/70"><td className="px-5 py-4"><div className="flex items-center gap-3"><div className="rounded-full bg-primary-50 p-2 text-primary-700"><UserRound size={16} /></div><div><p className="font-medium text-slate-900">{user.email || user.phone || 'Contact non renseigné'}</p><p className="font-mono text-[10px] text-slate-400">{user.id}</p></div></div></td><td className="px-5 py-4"><select className="input min-w-44" value={user.role} disabled={saving === user.id || user.role === 'superadmin'} onChange={(event) => void changeRole(user, event.target.value)}>{Object.entries(roleLabel).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></td><td className="px-5 py-4"><Badge variant={user.isEmailVerified ? 'green' : 'yellow'}>{user.isEmailVerified ? 'Vérifié' : 'À vérifier'}</Badge></td><td className="px-5 py-4 text-slate-600">{formatDate(user.createdAt)}</td><td className="px-5 py-4 text-slate-600">{formatDate(user.lastLoginAt ?? undefined)}</td><td className="px-5 py-4"><Badge variant={user.isActive ? 'green' : 'red'}>{user.isActive ? 'Actif' : 'Suspendu'}</Badge></td><td className="px-5 py-4"><button onClick={() => void toggle(user)} disabled={saving === user.id} className={user.isActive ? 'btn-secondary text-red-700' : 'btn-secondary text-green-700'}><Power size={14} />{saving === user.id ? 'Mise à jour…' : user.isActive ? 'Suspendre' : 'Réactiver'}</button></td></tr>)}</tbody>
       </table></div>}
       {!loading && <div className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">{filtered.length} compte{filtered.length > 1 ? 's' : ''} affiché{filtered.length > 1 ? 's' : ''} · {users.length} au total</div>}
     </section>
+    {staffOpen && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"><form onSubmit={(e) => void createStaff(e)} className="card w-full max-w-xl space-y-4 p-6"><h2 className="text-lg font-semibold">Créer un compte du personnel</h2><label className="block text-sm">Email<input className="input mt-1" type="email" required value={staff.email} onChange={(e) => setStaff({ ...staff, email: e.target.value })} /></label><label className="block text-sm">Téléphone<input className="input mt-1" required value={staff.phone} onChange={(e) => setStaff({ ...staff, phone: e.target.value })} /></label><label className="block text-sm">Mot de passe temporaire<input className="input mt-1" type="password" minLength={8} required value={staff.password} onChange={(e) => setStaff({ ...staff, password: e.target.value })} /></label><label className="block text-sm">Rôle<select className="input mt-1" value={staff.role} onChange={(e) => setStaff({ ...staff, role: e.target.value })}>{isSuperadmin && <option value="admin">Administrateur système</option>}<option value="institution_admin">Administrateur d’établissement</option></select></label>{staff.role === 'institution_admin' && <label className="block text-sm">Établissement<select className="input mt-1" required value={staff.institutionId} onChange={(e) => setStaff({ ...staff, institutionId: e.target.value })}><option value="">Sélectionner</option>{institutions.map((i) => <option key={i.id} value={i.id}>{i.name} — {i.city}</option>)}</select></label>}<div className="flex justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => setStaffOpen(false)}>Annuler</button><button className="btn-primary" disabled={saving === 'new'}>{saving === 'new' ? 'Création…' : 'Créer le compte'}</button></div></form></div>}
   </div>
 }

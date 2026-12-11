@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../providers/registration_provider.dart';
 import '../../../core/network/auth_providers.dart';
+import '../../../core/network/api_providers.dart';
 import '../../../core/utils/localization.dart';
 import '../../../core/utils/phone_utils.dart';
 import '../../../core/theme/app_colors.dart';
@@ -29,7 +30,8 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
   final _dayController = TextEditingController();
   final _monthController = TextEditingController();
   final _yearController = TextEditingController();
-  String _city = 'Yaounde';
+  String _city = 'Yaoundé';
+  List<String> _cities = const ['Yaoundé', 'Douala'];
   Map<String, String> _errors = {};
   bool _checkingPhone = false;
   bool _phoneExists = false;
@@ -38,6 +40,19 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
   @override
   void initState() {
     super.initState();
+    _loadCities();
+  }
+
+  Future<void> _loadCities() async {
+    try {
+      final response = await ref.read(apiClientProvider).get('/api/v1/institutions/localities');
+      final payload = response.data;
+      final subdivisions = payload is Map ? payload['subdivision'] : null;
+      if (subdivisions is List) {
+        final names = subdivisions.map((item) => item is Map ? item['name_local']?.toString() ?? '' : '').where((name) => name.isNotEmpty).toSet().toList()..sort();
+        if (mounted && names.isNotEmpty) setState(() { _cities = names; if (!_cities.contains(_city)) _city = _cities.first; });
+      }
+    } catch (_) { /* Keep the two common-city fallback when offline. */ }
   }
 
   @override
@@ -834,16 +849,7 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
             initialValue: _city,
-            items: [
-              DropdownMenuItem(
-                value: 'Yaounde',
-                child: Text(t?.t('registration.cityYaounde') ?? ''),
-              ),
-              DropdownMenuItem(
-                value: 'Douala',
-                child: Text(t?.t('registration.cityDouala') ?? ''),
-              ),
-            ],
+            items: _cities.map((city) => DropdownMenuItem(value: city, child: Text(city))).toList(),
             onChanged: (v) {
               if (v != null) setState(() => _city = v);
             },
