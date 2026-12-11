@@ -201,14 +201,16 @@ export interface AdminDoctor {
 
 export interface AdminAppointment {
   id: string
+  patientId?: string
+  doctorId?: string
   appointmentDate: string
   startTime?: string
   endTime?: string
   status: string
   type?: string
   reason?: string
-  patient?: { firstName?: string; lastName?: string; user?: { email?: string | null } }
-  doctor?: { firstName?: string; lastName?: string; specialty?: string }
+  patient?: { id?: string; firstName?: string; lastName?: string; user?: { email?: string | null } }
+  doctor?: { id?: string; firstName?: string; lastName?: string; specialty?: string }
   institution?: { name?: string }
 }
 
@@ -417,54 +419,65 @@ export const appointmentsApi = {
 // ── Tracking ──────────────────────────────────────────────────────────────────
 export const trackingApi = {
   getAll: async (limit = 500): Promise<TrackingEntry[]> => {
-    const res = await client.get('/admin/tracking', { params: { limit } })
-    const raw: unknown[] = res.data?.data ?? []
-    return raw.map((item) => {
-      const entry = item as Record<string, unknown>
-      return {
-        patient: mapPatient(entry.patient),
-        doctor: mapDoctor(entry.doctor),
-        lastAppointmentDate: entry.lastAppointmentDate as string | undefined,
-        nextAppointmentDate: entry.nextAppointmentDate as string | undefined,
-        appointmentCount: Number(entry.appointmentCount ?? 0),
-        consultationCount: Number(entry.consultationCount ?? 0),
-        visitCount: Number(entry.visitCount ?? 0),
-        interactionCount: Number(entry.interactionCount ?? 0),
-        lastActivityAt: String(entry.lastActivityAt ?? ''),
-        lastStatus: String(entry.lastStatus ?? 'unknown'),
+    // Build the activity view from the stable admin endpoints. Some deployed
+    // API versions do not yet expose /admin/tracking.
+    const [appointments, patients, doctors] = await Promise.all([
+      adminApi.appointments(),
+      patientsApi.list({ limit }),
+      doctorsApi.list({ limit }),
+    ])
+    const patientById = new Map(patients.map((patient) => [patient.id, patient]))
+    const doctorById = new Map(doctors.map((doctor) => [doctor.id, doctor]))
+    const grouped = new Map<string, TrackingEntry>()
+    for (const appointment of appointments) {
+      const patientId = appointment.patientId ?? appointment.patient?.id
+      const doctorId = appointment.doctorId ?? appointment.doctor?.id
+      if (!patientId || !doctorId) continue
+      const patient = patientById.get(patientId)
+      const doctor = doctorById.get(doctorId)
+      if (!patient || !doctor) continue
+      const key = `${doctorId}::${patientId}`
+      const existing = grouped.get(key)
+      const date = appointment.appointmentDate
+      const isUpcoming = new Date(date).getTime() > Date.now() && appointment.status !== 'cancelled'
+      if (!existing) {
+        grouped.set(key, {
+          patient,
+          doctor,
+          lastAppointmentDate: date,
+          ...(isUpcoming ? { nextAppointmentDate: date } : {}),
+          appointmentCount: 1,
+          consultationCount: 0,
+          visitCount: 0,
+          interactionCount: 1,
+          lastActivityAt: date,
+          lastStatus: appointment.status,
+        })
+        continue
       }
-    })
+      existing.appointmentCount += 1
+      existing.interactionCount += 1
+      if (date > (existing.lastAppointmentDate ?? '')) existing.lastAppointmentDate = date
+      if (isUpcoming && date < (existing.nextAppointmentDate ?? '9999')) existing.nextAppointmentDate = date
+      if (date > existing.lastActivityAt) { existing.lastActivityAt = date; existing.lastStatus = appointment.status }
+    }
+    return [...grouped.values()].sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt)).slice(0, limit)
   },
 
   getDashboardStats: async (): Promise<DashboardStats> => {
-    // Use the new dedicated backend dashboard endpoint
-    try {
-      const res = await client.get('/admin/stats')
-      const d = res.data?.data ?? res.data
-      return {
-        totalDoctors: d.totalDoctors ?? 0,
-        totalPatients: d.totalPatients ?? 0,
-        totalAppointments: d.totalAppointments ?? 0,
-        todayAppointments: d.todayAppointments ?? 0,
-        verifiedPatients: d.verifiedPatients ?? 0,
-        activeRelationships: d.activeRelationships ?? 0,
-      }
-    } catch {
-      // Fallback to manual counting if dashboard endpoint fails
-      const [doctors, patients, appointments] = await Promise.all([
-        doctorsApi.list(),
-        patientsApi.list(),
-        appointmentsApi.list({ limit: 500 }),
-      ])
-      const today = new Date().toISOString().split('T')[0]
-      return {
-        totalDoctors: doctors.length,
-        totalPatients: patients.length,
-        totalAppointments: appointments.length,
-        todayAppointments: appointments.filter((a) => a.appointmentDate.startsWith(today)).length,
-        verifiedPatients: patients.filter((p) => p.isVerified).length,
-        activeRelationships: new Set(appointments.map((a) => `${a.doctorId}::${a.patientId}`)).size,
-      }
+    const [doctors, patients, appointments] = await Promise.all([
+      doctorsApi.list(),
+      patientsApi.list({ limit: 500 }),
+      adminApi.appointments(),
+    ])
+    const today = new Date().toISOString().split('T')[0]
+    return {
+      totalDoctors: doctors.length,
+      totalPatients: patients.length,
+      totalAppointments: appointments.length,
+      todayAppointments: appointments.filter((a) => a.appointmentDate.startsWith(today)).length,
+      verifiedPatients: patients.filter((p) => p.isVerified).length,
+      activeRelationships: new Set(appointments.map((a) => `${a.doctorId}::${a.patientId}`)).size,
     }
   },
 }
