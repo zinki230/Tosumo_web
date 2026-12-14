@@ -1,24 +1,35 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { UserPlus, Stethoscope, Clock, CheckCircle, XCircle, Pencil, Download, Save, X } from 'lucide-react'
-import { adminApi } from '../services/api'
+import { adminApi, doctorsApi, institutionsApi, type AdminDoctor, type Institution } from '../services/api'
 import { PageHeader, PageLoader, ErrorBanner, Avatar, Badge } from '../components/ui'
 
-interface Doctor {
-  id: string
-  firstName: string
-  lastName: string
+interface Doctor extends AdminDoctor {
   fullName: string
   phone: string
   email: string
-  specialty: string
-  licenseNumber: string
-  isVerified: boolean
   isActive: boolean
   lastLoginAt: string | null
   role: string
   isPrimary: boolean
-  createdAt: string
+}
+
+function summarizeProfileValue(value: unknown): string {
+  if (Array.isArray(value)) {
+    return value.map((entry) => {
+      if (typeof entry === 'string') return entry
+      if (entry && typeof entry === 'object') {
+        const record = entry as Record<string, unknown>
+        return String(record.name ?? record.title ?? record.degree ?? record.institution ?? '')
+      }
+      return ''
+    }).filter(Boolean).join(', ') || `${value.length} élément(s)`
+  }
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>
+    return String(record.name ?? record.title ?? record.degree ?? Object.keys(record).slice(0, 3).join(', '))
+  }
+  return typeof value === 'string' ? value : ''
 }
 
 export default function DoctorsList() {
@@ -28,27 +39,43 @@ export default function DoctorsList() {
   const [editing, setEditing] = useState<Doctor | null>(null)
   const [saving, setSaving] = useState(false)
   const [editData, setEditData] = useState<Record<string, string>>({})
+  const [institutions, setInstitutions] = useState<Institution[]>([])
+  const [filter, setFilter] = useState<'all' | 'mobile' | 'pending'>('all')
+  const [mobileDoctorIds, setMobileDoctorIds] = useState<string[]>([])
+  const [directoryMismatch, setDirectoryMismatch] = useState(false)
   const isSystemAdmin = ['admin', 'superadmin'].includes((() => { try { return JSON.parse(localStorage.getItem('tosumo_user') ?? '{}').role } catch { return '' } })())
 
   useEffect(() => {
-    loadDoctors()
+    void loadDoctors()
+    void institutionsApi.list().then(setInstitutions).catch(() => {})
   }, [])
 
   const loadDoctors = async () => {
     try {
-      {
-        const data = await adminApi.doctors()
-        setDoctors(data.map((doctor) => ({
-          ...doctor,
-          fullName: `${doctor.firstName} ${doctor.lastName}`.trim(),
-          phone: doctor.user?.phone ?? '',
-          email: doctor.user?.email ?? '',
-          isActive: doctor.user?.isActive ?? false,
-          lastLoginAt: doctor.user?.lastLoginAt ?? null,
-          role: 'Médecin',
-          isPrimary: Boolean(doctor.institutions?.[0]?.institution?.id),
-        } as Doctor)))
-      }
+      const [data, mobileDirectory] = await Promise.all([
+        adminApi.doctors(),
+        doctorsApi.list({ limit: 500 }),
+      ])
+      const mapped = data.map((doctor) => ({
+        ...doctor,
+        fullName: `${doctor.firstName} ${doctor.lastName}`.trim(),
+        phone: doctor.user?.phone ?? '',
+        email: doctor.user?.email ?? '',
+        isActive: doctor.user?.isActive ?? false,
+        lastLoginAt: doctor.user?.lastLoginAt ?? null,
+        role: 'Médecin',
+        isPrimary: Boolean(doctor.institutions?.some((link) => link.isPrimary)),
+      }))
+      const mobileIds = mobileDirectory.map((doctor) => doctor.id)
+      const backofficeMobileIds = mapped
+        .filter((doctor) => doctor.isVerified && doctor.isActive)
+        .map((doctor) => doctor.id)
+      setDoctors(mapped)
+      setMobileDoctorIds(mobileIds)
+      setDirectoryMismatch(
+        mobileIds.length !== backofficeMobileIds.length ||
+        mobileIds.some((id) => !backofficeMobileIds.includes(id)),
+      )
     } catch (err: any) {
       setError('Impossible de charger la liste des médecins')
       console.error(err)
@@ -61,10 +88,49 @@ export default function DoctorsList() {
     if (!editing) return
     setSaving(true); setError('')
     try {
-      await adminApi.updateDoctor(editing.id, { ...editData, yearsOfExperience: Number(editData.yearsOfExperience || 0), consultationFee: Number(editData.consultationFee || 0), languages: editData.languages.split(',').map((v) => v.trim()).filter(Boolean) })
+      const parseJson = (value: string | undefined) => {
+        if (!value?.trim()) return undefined
+        return JSON.parse(value)
+      }
+      await adminApi.updateDoctor(editing.id, {
+        ...editData,
+        yearsOfExperience: Number(editData.yearsOfExperience || 0),
+        consultationFee: Number(editData.consultationFee || 0),
+        languages: (editData.languages ?? '').split(',').map((v) => v.trim()).filter(Boolean),
+        isAvailable: editData.isAvailable === 'true',
+        education: parseJson(editData.education),
+        certifications: parseJson(editData.certifications),
+        documents: parseJson(editData.documents),
+      })
       await loadDoctors(); setEditing(null)
-    } catch (err: any) { setError(err.response?.data?.message || 'La fiche médecin n’a pas pu être mise à jour.') }
+    } catch (err: any) { setError(err instanceof SyntaxError ? 'Les champs Formation, Certifications et Documents doivent contenir un JSON valide.' : err.response?.data?.message || 'La fiche médecin n’a pas pu être mise à jour.') }
     finally { setSaving(false) }
+  }
+
+  const visibleDoctors = doctors.filter((doctor) => {
+    if (filter === 'mobile') return doctor.isVerified && doctor.isActive
+    if (filter === 'pending') return !doctor.isVerified
+    return true
+  })
+
+  function openEditor(doctor: Doctor) {
+    const primaryInstitution = doctor.institutions?.find((link) => link.isPrimary)?.institutionId
+      ?? doctor.institutions?.[0]?.institutionId
+      ?? ''
+    setEditing(doctor)
+    setEditData({
+      title: doctor.title ?? '', firstName: doctor.firstName, lastName: doctor.lastName,
+      specialty: doctor.specialty, licenseNumber: doctor.licenseNumber,
+      yearsOfExperience: String(doctor.yearsOfExperience ?? 0),
+      consultationFee: String(doctor.consultationFee ?? 0),
+      bio: doctor.bio ?? '', address: doctor.address ?? '', city: doctor.city ?? '',
+      region: doctor.region ?? '', languages: (doctor.languages ?? []).join(', '),
+      profilePhotoUrl: doctor.profilePhotoUrl ?? '', phone: doctor.phone, email: doctor.email,
+      education: doctor.education == null ? '' : JSON.stringify(doctor.education, null, 2),
+      certifications: doctor.certifications == null ? '' : JSON.stringify(doctor.certifications, null, 2),
+      documents: doctor.documents == null ? '' : JSON.stringify(doctor.documents, null, 2),
+      institutionId: primaryInstitution, isAvailable: String(doctor.isAvailable ?? true),
+    })
   }
 
   function exportCsv() {
@@ -101,7 +167,16 @@ export default function DoctorsList() {
         </div>
       )}
 
-      {doctors.length === 0 ? (
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrer les médecins">
+          {([['all', `Tous (${doctors.length})`], ['mobile', `Visibles dans l’application (${mobileDoctorIds.length})`], ['pending', `À vérifier (${doctors.filter((doctor) => !doctor.isVerified).length})`]] as const).map(([key, label]) => (
+            <button key={key} onClick={() => setFilter(key)} className={filter === key ? 'rounded-lg bg-primary-600 px-3 py-2 text-sm font-medium text-white' : 'rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-600'}>{label}</button>
+          ))}
+        </div>
+        {directoryMismatch && <p className="text-sm text-amber-800">Les identifiants des médecins visibles sur mobile diffèrent du filtre vérifié et actif du backoffice. Contrôlez l’API et la base utilisés par l’application mobile.</p>}
+      </div>
+
+      {visibleDoctors.length === 0 ? (
         <div className="card p-12 text-center">
           <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mx-auto mb-4">
             <Stethoscope className="w-8 h-8 text-slate-400" />
@@ -125,8 +200,9 @@ export default function DoctorsList() {
                   <th className="px-5 py-3 font-medium">Médecin</th>
                   <th className="px-5 py-3 font-medium">Contact</th>
                   <th className="px-5 py-3 font-medium">Spécialité</th>
-                  <th className="px-5 py-3 font-medium">Ville / établissement</th>
-                  <th className="px-5 py-3 font-medium">Tarif</th>
+                  <th className="px-5 py-3 font-medium">Localisation / structure</th>
+                  <th className="px-5 py-3 font-medium">Expérience / note / tarif</th>
+                  <th className="px-5 py-3 font-medium">Profil mobile</th>
                   <th className="px-5 py-3 font-medium">N° Licence</th>
                   <th className="px-5 py-3 font-medium">Statut</th>
                   <th className="px-5 py-3 font-medium">Dernière connexion</th>
@@ -134,14 +210,14 @@ export default function DoctorsList() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
-                {doctors.map((doctor) => (
+                {visibleDoctors.map((doctor) => (
                   <tr key={doctor.id} className="hover:bg-slate-50/60 transition-colors">
                     <td className="px-5 py-4">
                       <div className="flex items-center gap-3">
-                        <Avatar name={doctor.fullName} size="sm" />
+                        <Avatar src={doctor.profilePhotoUrl ?? undefined} name={doctor.fullName} size="sm" />
                         <div>
-                          <p className="font-medium text-slate-900">Dr {doctor.fullName}</p>
-                          <p className="text-xs text-slate-500">{doctor.role || 'Médecin'}</p>
+                          <p className="font-medium text-slate-900">{doctor.title || 'Dr'} {doctor.fullName}</p>
+                          <p className="text-xs text-slate-500">{doctor.role}{doctor.isVerified && doctor.isActive ? ' · Visible mobile' : ''}</p>
                         </div>
                       </div>
                     </td>
@@ -152,8 +228,9 @@ export default function DoctorsList() {
                       )}
                     </td>
                     <td className="px-5 py-4 text-slate-600">{doctor.specialty}</td>
-                    <td className="px-5 py-4 text-slate-600">{[(doctor as any).city, (doctor as any).institutions?.[0]?.institution?.name].filter(Boolean).join(' · ') || '—'}</td>
-                    <td className="px-5 py-4 text-slate-600">{Number((doctor as any).consultationFee ?? 0).toLocaleString('fr-FR')} FCFA</td>
+                    <td className="px-5 py-4 text-slate-600">{[doctor.city, doctor.region, doctor.institutions?.find((link) => link.isPrimary)?.institution?.name ?? doctor.institutions?.[0]?.institution?.name].filter(Boolean).join(' · ') || '—'}</td>
+                    <td className="px-5 py-4 text-slate-600"><div>{doctor.yearsOfExperience ?? 0} an(s) · ★ {Number(doctor.averageRating ?? 0).toFixed(1)} ({doctor.totalRatings ?? 0})</div><div className="text-xs">{Number(doctor.consultationFee ?? 0).toLocaleString('fr-FR')} FCFA</div></td>
+                    <td className="max-w-xs px-5 py-4 text-slate-600"><div>Langues : {doctor.languages?.length ? doctor.languages.join(', ') : '—'}</div><p className="mt-1 line-clamp-2 text-xs text-slate-500">{doctor.bio || 'Biographie non renseignée'}</p><p className="mt-1 line-clamp-2 text-[11px] text-slate-500">Formation : {summarizeProfileValue(doctor.education) || '—'}</p><p className="line-clamp-2 text-[11px] text-slate-500">Certifications : {summarizeProfileValue(doctor.certifications) || '—'}</p><p className="line-clamp-2 text-[11px] text-slate-500">Documents : {summarizeProfileValue(doctor.documents) || '—'}</p></td>
                     <td className="px-5 py-4">
                       <span className="font-mono text-xs text-slate-600">{doctor.licenseNumber}</span>
                     </td>
@@ -170,6 +247,8 @@ export default function DoctorsList() {
                             <span>Inactif</span>
                           </Badge>
                         )}
+                        {!doctor.isVerified && <Badge variant="yellow">À vérifier</Badge>}
+                        <Badge variant={doctor.isAvailable ? 'green' : 'gray'}>{doctor.isAvailable ? 'Disponible' : 'Indisponible'}</Badge>
                         {doctor.isPrimary && (
                           <Badge variant="blue">
                             <span>Principal</span>
@@ -187,7 +266,7 @@ export default function DoctorsList() {
                         <span className="text-slate-400 text-xs">Jamais connecté</span>
                       )}
                     </td>
-                    <td className="px-5 py-4"><button onClick={() => { setEditing(doctor); setEditData({ firstName: doctor.firstName, lastName: doctor.lastName, title: (doctor as any).title || '', specialty: doctor.specialty, licenseNumber: doctor.licenseNumber, yearsOfExperience: String((doctor as any).yearsOfExperience ?? 0), consultationFee: String((doctor as any).consultationFee ?? 0), bio: (doctor as any).bio || '', address: (doctor as any).address || '', city: (doctor as any).city || '', region: (doctor as any).region || '', languages: ((doctor as any).languages || []).join(', '), profilePhotoUrl: (doctor as any).profilePhotoUrl || '', phone: doctor.phone, email: doctor.email }) }} className="btn-secondary"><Pencil size={14} />Modifier</button></td>
+                    <td className="px-5 py-4"><button onClick={() => openEditor(doctor)} className="btn-secondary"><Pencil size={14} />Modifier</button></td>
                   </tr>
                 ))}
               </tbody>
@@ -196,12 +275,24 @@ export default function DoctorsList() {
 
           <div className="px-5 py-3 bg-slate-50 border-t border-slate-100">
             <p className="text-xs text-slate-500">
-              {doctors.length} médecin{doctors.length > 1 ? 's' : ''} au total
+              {visibleDoctors.length} affiché(s) sur {doctors.length} dossier(s) · {mobileDoctorIds.length} médecin(s) servis par le même endpoint que l’application mobile
             </p>
           </div>
         </div>
       )}
-      {editing && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"><section className="card max-h-[90vh] w-full max-w-3xl overflow-y-auto p-6"><div className="mb-5 flex justify-between"><div><h2 className="text-lg font-semibold">Modifier la fiche médecin</h2><p className="text-sm text-slate-500">Les coordonnées et informations mobiles restent dans la même fiche.</p></div><button onClick={() => setEditing(null)}><X /></button></div><div className="grid gap-4 sm:grid-cols-2">{[['title','Titre'],['firstName','Prénom'],['lastName','Nom'],['specialty','Spécialité'],['licenseNumber','Numéro de licence'],['yearsOfExperience','Années d’expérience'],['consultationFee','Tarif consultation'],['phone','Téléphone'],['email','Email'],['address','Adresse'],['city','Ville'],['region','Région'],['languages','Langues (séparées par des virgules)'],['profilePhotoUrl','URL photo']].map(([key,label]) => <label key={key} className="text-sm text-slate-600">{label}<input className="input mt-1" value={editData[key] ?? ''} onChange={(event) => setEditData((v) => ({ ...v, [key]: event.target.value }))} /></label>)}<label className="text-sm text-slate-600 sm:col-span-2">Biographie<textarea className="input mt-1 min-h-24" value={editData.bio ?? ''} onChange={(event) => setEditData((v) => ({ ...v, bio: event.target.value }))} /></label></div><div className="mt-5 flex justify-end gap-2"><button onClick={() => setEditing(null)} className="btn-secondary">Annuler</button><button onClick={() => void saveDoctor()} disabled={saving} className="btn-primary"><Save size={15} />{saving ? 'Enregistrement…' : 'Enregistrer'}</button></div></section></div>}
+      {editing && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+        <section className="card max-h-[90vh] w-full max-w-4xl overflow-y-auto p-6">
+          <div className="mb-5 flex justify-between"><div><h2 className="text-lg font-semibold">Modifier la fiche médecin</h2><p className="text-sm text-slate-500">Les informations enregistrées dans l’application mobile sont modifiables ici.</p></div><button type="button" onClick={() => setEditing(null)} aria-label="Fermer"><X /></button></div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {([['title','Titre'],['firstName','Prénom'],['lastName','Nom'],['specialty','Spécialité'],['licenseNumber','Numéro de licence'],['yearsOfExperience','Années d’expérience'],['consultationFee','Tarif consultation (FCFA)'],['phone','Téléphone'],['email','Email'],['address','Adresse'],['city','Ville'],['region','Région'],['languages','Langues (séparées par des virgules)'],['profilePhotoUrl','URL de la photo']] as const).map(([key,label]) => <label key={key} className="text-sm text-slate-600">{label}<input className="input mt-1" value={editData[key] ?? ''} onChange={(event) => setEditData((v) => ({ ...v, [key]: event.target.value }))} /></label>)}
+            <label className="text-sm text-slate-600">Établissement principal<select className="input mt-1" value={editData.institutionId ?? ''} onChange={(event) => setEditData((v) => ({ ...v, institutionId: event.target.value }))}><option value="">Conserver l’affectation actuelle</option>{institutions.map((institution) => <option key={institution.id} value={institution.id}>{institution.name}</option>)}</select></label>
+            <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={editData.isAvailable === 'true'} onChange={(event) => setEditData((v) => ({ ...v, isAvailable: String(event.target.checked) }))} />Disponible dans l’application mobile</label>
+            <label className="text-sm text-slate-600 sm:col-span-2">Biographie<textarea className="input mt-1 min-h-24" value={editData.bio ?? ''} onChange={(event) => setEditData((v) => ({ ...v, bio: event.target.value }))} /></label>
+            {([['education','Formation'],['certifications','Certifications'],['documents','Documents']] as const).map(([key,label]) => <label key={key} className="text-sm text-slate-600">{label} (JSON)<textarea className="input mt-1 min-h-28 font-mono text-xs" placeholder={'[{"name":"..."}]'} value={editData[key] ?? ''} onChange={(event) => setEditData((v) => ({ ...v, [key]: event.target.value }))} /></label>)}
+          </div>
+          <div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => setEditing(null)} className="btn-secondary">Annuler</button><button type="button" onClick={() => void saveDoctor()} disabled={saving} className="btn-primary"><Save size={15} />{saving ? 'Enregistrement…' : 'Enregistrer'}</button></div>
+        </section>
+      </div>}
     </div>
   )
 }

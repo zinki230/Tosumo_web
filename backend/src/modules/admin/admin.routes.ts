@@ -128,8 +128,11 @@ router.put('/doctors/:id/verify', authenticate, authorize(UserRole.ADMIN, UserRo
 router.get('/doctors', authenticate, authorize(...dashboardRoles), async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const { isVerified, specialty } = req.query;
-    const where: Record<string, unknown> = { deletedAt: null, user: { deletedAt: null, isDemoAccount: false, ...(isVerified === 'false' ? {} : { isActive: true }) } };
-    where.isVerified = isVerified === 'false' ? false : true;
+    const isActive = req.query.isActive;
+    const userFilter: Record<string, unknown> = { deletedAt: null, isDemoAccount: false };
+    if (isActive === 'true' || isActive === 'false') userFilter.isActive = isActive === 'true';
+    const where: Record<string, unknown> = { deletedAt: null, user: userFilter };
+    if (isVerified === 'true' || isVerified === 'false') where.isVerified = isVerified === 'true';
     if (specialty) where.specialty = specialty;
     if (req.user!.role === UserRole.INSTITUTION_ADMIN) {
       if (!req.user!.institutionId) return res.status(403).json({ success: false, message: 'Institution access is not configured' });
@@ -314,8 +317,9 @@ router.get('/dashboard', authenticate, authorize(UserRole.ADMIN, UserRole.SUPERA
       revenue,
     ] = await Promise.all([
       prisma.user.count({ where: { isActive: true, deletedAt: null, isDemoAccount: false } }),
-      prisma.patient.count({ where: { deletedAt: null, user: { isDemoAccount: false } } }),
-      prisma.doctor.count({ where: { deletedAt: null, user: { isDemoAccount: false } } }),
+      prisma.patient.count({ where: { deletedAt: null, user: { deletedAt: null, isDemoAccount: false } } }),
+      // Keep the dashboard count aligned with the verified, active public/mobile directory.
+      prisma.doctor.count({ where: { isVerified: true, deletedAt: null, user: { isActive: true, deletedAt: null, isDemoAccount: false } } }),
       prisma.appointment.count({ where: { deletedAt: null } }),
       prisma.doctor.count({ where: { isVerified: false } }),
       prisma.paymentTransaction.aggregate({ _sum: { amount: true }, where: { status: 'completed' } }),

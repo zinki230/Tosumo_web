@@ -71,7 +71,7 @@ export class DoctorRepository {
   }
 
   private readonly allowedProfileFields = [
-    'title', 'firstName', 'lastName', 'specialty', 'licenseNumber', 'yearsOfExperience', 'bio', 'profilePhotoUrl',
+    'title', 'firstName', 'lastName', 'specialty', 'licenseNumber', 'yearsOfExperience', 'bio', 'profilePhotoUrl', 'isAvailable',
     'consultationFee', 'languages', 'address', 'city', 'region', 'education',
     'certifications', 'documents',
   ];

@@ -5,7 +5,7 @@ const PRODUCTION_API_BASE_URL = 'https://tosumobackend-production-2848b294.up.ra
 
 const getApiBaseUrl = (): string => {
   if (typeof window !== 'undefined' && window.location.hostname !== 'localhost') {
-    // Use the Vercel rewrite so API requests stay same-origin and avoid browser CORS issues.
+    // Production connects to the Railway API directly. Railway explicitly allows Vercel origins.
     return PRODUCTION_API_BASE_URL
   }
 
@@ -181,6 +181,11 @@ export interface AdminDoctor {
   specialty: string
   licenseNumber: string
   isVerified: boolean
+  isAvailable?: boolean
+  averageRating?: number
+  totalRatings?: number
+  rejectionReason?: string | null
+  submittedAt?: string | null
   verifiedAt?: string | null
   createdAt: string
   title?: string | null
@@ -196,7 +201,7 @@ export interface AdminDoctor {
   certifications?: unknown
   documents?: unknown
   user?: { email?: string | null; phone?: string | null; isActive?: boolean; lastLoginAt?: string | null }
-  institutions?: Array<{ institution?: { id?: string; name?: string; city?: string; region?: string } }>
+  institutions?: Array<{ institutionId?: string; isPrimary?: boolean; institution?: { id?: string; name?: string; city?: string; region?: string } }>
 }
 
 export interface AdminAppointment {
@@ -244,8 +249,11 @@ export const adminApi = {
   updateUserRole: async (id: string, role: string) => client.put(`/admin/users/${id}/role`, { role }),
   createStaff: async (data: { email: string; phone: string; password: string; role: string; institutionId?: string }) => client.post('/admin/staff', data),
   updateDoctor: async (id: string, data: Record<string, unknown>) => client.put(`/doctors/admin/${id}`, data),
-  doctors: async (verified?: boolean) => (unwrapAdminData(await client.get('/admin/doctors', {
-    params: verified === undefined ? {} : { isVerified: verified },
+  doctors: async (filters: { isVerified?: boolean | 'all'; isActive?: boolean | 'all' } = {}) => (unwrapAdminData(await client.get('/admin/doctors', {
+    params: {
+      isVerified: filters.isVerified ?? 'all',
+      isActive: filters.isActive ?? 'all',
+    },
   })) as AdminDoctor[]) ?? [],
   verifyDoctor: async (id: string, isVerified: boolean, rejectionReason?: string) =>
     client.put(`/admin/doctors/${id}/verify`, { isVerified, rejectionReason }),
