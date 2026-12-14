@@ -48,13 +48,13 @@ export default function Login() {
             />
           </div>
           <h1 className="text-2xl font-bold text-slate-900">TOSUMO</h1>
-          <p className="text-sm text-green-600 font-medium mt-1">L'essentiel de votre santé au creux de vos mains</p>
-          <p className="text-xs text-slate-500 mt-2">Gestion des centres hospitaliers</p>
+          <p className="text-sm text-green-600 font-medium mt-1">Administration du réseau de santé</p>
+          <p className="text-xs text-slate-500 mt-2">Médecins, établissements, patients et suivi d’activité</p>
         </div>
 
         {/* Form card */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-8">
-          <h2 className="text-base font-semibold text-slate-800 mb-5">Connexion administrateur</h2>
+          <h2 className="text-base font-semibold text-slate-800 mb-5">Connexion au panel d’administration</h2>
 
           {error && (
             <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
@@ -116,7 +116,7 @@ export default function Login() {
           </form>
 
           <p className="text-center text-xs text-slate-400 mt-5">
-            Connectez-vous avec un compte centre hospitalier ou administrateur.
+            Les données affichées dépendent des autorisations de votre compte.
           </p>
 
           <div className="mt-6 pt-6 border-t border-slate-100">
