@@ -46,7 +46,10 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
   Future<void> _loadCities() async {
     try {
       final response = await ref.read(apiClientProvider).get('/api/v1/institutions/localities');
-      final payload = response.data;
+      final responseBody = response.data;
+      final payload = responseBody is Map && responseBody['data'] is Map
+          ? responseBody['data']
+          : responseBody;
       final subdivisions = payload is Map ? payload['subdivision'] : null;
       if (subdivisions is List) {
         final names = subdivisions.map((item) => item is Map ? item['name_local']?.toString() ?? '' : '').where((name) => name.isNotEmpty).toSet().toList()..sort();
