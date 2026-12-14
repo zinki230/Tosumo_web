@@ -2,6 +2,14 @@
   "buildCommand": "npm run build",
   "rewrites": [
     {
+      "source": "/api/v1/admin/tracking",
+      "destination": "https://tosumobackend-production-2848b294.up.railway.app/api/v1/admin/tracking"
+    },
+    {
+      "source": "/api/v1/admin/stats",
+      "destination": "https://tosumobackend-production-2848b294.up.railway.app/api/v1/admin/stats"
+    },
+    {
       "source": "/api/:path*",
       "destination": "https://tosumobackend-production-2848b294.up.railway.app/api/:path*"
     },
