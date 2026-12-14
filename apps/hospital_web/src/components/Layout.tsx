@@ -14,6 +14,7 @@ import {
   ClipboardList,
   BadgeCheck,
   Building2,
+  KeyRound,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { authApi } from '../services/api'
@@ -28,6 +29,7 @@ const NAV = [
   { to: '/etablissements', label: 'Structures sanitaires', icon: Building2, adminOnly: true },
   { to: '/verifications', label: 'Vérifier les médecins', icon: BadgeCheck, adminOnly: true },
   { to: '/journal', label: 'Journal d’audit', icon: ClipboardList, adminOnly: true },
+  { to: '/mot-de-passe', label: 'Mot de passe', icon: KeyRound },
 ]
 
 export default function Layout() {

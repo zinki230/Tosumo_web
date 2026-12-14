@@ -16,9 +16,23 @@ export class InstitutionController {
       const name = String(req.body?.name ?? '').trim();
       const type = String(req.body?.type ?? '').trim();
       if (!name || !['hospital', 'clinic', 'health_center', 'polyclinic', 'pharmacy', 'lab'].includes(type)) return res.status(400).json({ success: false, message: 'Nom et type d’établissement valides obligatoires' });
-      const institution = await institutionService.create({ name, type, phone: req.body.phone || null, email: req.body.email || null, address: req.body.address || null, city: req.body.city || null, region: req.body.region || null, isVerified: Boolean(req.body.isVerified) });
-      await auditService.logRequest(req, { userId: req.user!.userId, action: 'create_institution', entity: 'institution', entityId: institution.id, description: `Création de l’établissement ${institution.name}` });
-      res.status(201).json({ success: true, data: institution });
+      const result = await institutionService.createForAdmin({
+        name,
+        type,
+        phone: String(req.body?.phone ?? ''),
+        email: req.body?.email ? String(req.body.email) : null,
+        address: req.body?.address ? String(req.body.address) : null,
+        city: req.body?.city ? String(req.body.city) : null,
+        region: req.body?.region ? String(req.body.region) : null,
+        isVerified: Boolean(req.body?.isVerified),
+      });
+      try {
+        await auditService.logRequest(req, { userId: req.user!.userId, action: 'create_institution', entity: 'institution', entityId: result.institution.id, description: `Création de l’établissement ${result.institution.name} et de son compte administrateur` });
+      } catch (auditError) {
+        // Do not hide the one-time credentials after the account transaction has committed.
+        console.error('Unable to write institution creation audit log:', auditError);
+      }
+      res.status(201).json({ success: true, data: result.institution, credentials: result.credentials });
     } catch (error) { next(error); }
   }
   async adminUpdate(req: AuthenticatedRequest, res: Response, next: NextFunction) {

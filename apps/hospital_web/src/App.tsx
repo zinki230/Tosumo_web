@@ -15,6 +15,7 @@ import AdminAppointments from './pages/AdminAppointments'
 import AuditLogs from './pages/AuditLogs'
 import DoctorApprovals from './pages/DoctorApprovals'
 import InstitutionsAdmin from './pages/InstitutionsAdmin'
+import PasswordSettings from './pages/PasswordSettings'
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const token = localStorage.getItem('tosumo_token')
@@ -67,6 +68,7 @@ export default function App() {
           }
         >
           <Route index element={<Dashboard />} />
+          <Route path="mot-de-passe" element={<PasswordSettings />} />
           <Route path="suivi" element={<TrackingPage />} />
           <Route path="medecins" element={<DoctorsList />} />
           <Route path="medecins/nouveau" element={<DoctorCreate />} />

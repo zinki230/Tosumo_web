@@ -7,13 +7,20 @@ import { Prisma } from '@prisma/client';
 import crypto from 'crypto';
 
 function generateTemporaryPassword(): string {
-  // Generate a secure random 8-character password
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
-  let password = '';
-  for (let i = 0; i < 8; i++) {
-    password += chars.charAt(crypto.randomInt(0, chars.length));
+  // Generate a password that already satisfies the password-change policy.
+  const groups = [
+    'ABCDEFGHJKLMNPQRSTUVWXYZ',
+    'abcdefghjkmnpqrstuvwxyz',
+    '23456789',
+  ];
+  const chars = groups.join('');
+  const password = groups.map((group) => group[crypto.randomInt(0, group.length)]);
+  while (password.length < 14) password.push(chars[crypto.randomInt(0, chars.length)]);
+  for (let i = password.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(0, i + 1);
+    [password[i], password[j]] = [password[j], password[i]];
   }
-  return password;
+  return password.join('');
 }
 
 function placeholderEmailForPhone(phone: string): string {
@@ -36,6 +43,70 @@ export class InstitutionService {
 
   async create(data: Record<string, unknown>) {
     return this.repository.create(data as any);
+  }
+
+  async createForAdmin(data: {
+    name: string;
+    type: string;
+    phone: string;
+    email?: string | null;
+    address?: string | null;
+    city?: string | null;
+    region?: string | null;
+    isVerified?: boolean;
+  }) {
+    const phone = normalizeCameroonPhone(data.phone);
+    if (!phone) throw new BadRequestError('Un numéro de téléphone camerounais valide est requis pour le compte administrateur.');
+
+    const suppliedEmail = data.email?.trim().toLowerCase() || '';
+    if (suppliedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(suppliedEmail)) {
+      throw new BadRequestError('Adresse email invalide.');
+    }
+    const email = suppliedEmail || `phone-${phone.replace(/\D/g, '')}@tosumo.cm`;
+    const existingPhone = await prisma.user.findUnique({ where: { phone }, select: { id: true } });
+    if (existingPhone) throw new ConflictError('Ce numéro est déjà associé à un compte utilisateur.');
+    const existingEmail = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+    if (existingEmail) throw new ConflictError('Cette adresse email est déjà associée à un compte utilisateur.');
+
+    const temporaryPassword = generateTemporaryPassword();
+    const passwordHash = await hashPassword(temporaryPassword);
+    let institution;
+    try {
+      institution = await prisma.$transaction(async (tx) => {
+        const user = await tx.user.create({
+          data: { email, phone, passwordHash, role: 'institution_admin', isActive: true },
+        });
+        return tx.institution.create({
+          data: {
+            name: data.name,
+            type: data.type,
+            phone,
+            email: suppliedEmail || null,
+            address: data.address || null,
+            city: data.city || null,
+            region: data.region || null,
+            isVerified: Boolean(data.isVerified),
+            createdByUserId: user.id,
+          },
+        });
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const target = Array.isArray(error.meta?.target) ? error.meta.target.join(',') : String(error.meta?.target ?? '');
+        if (target.includes('phone')) throw new ConflictError('Ce numéro est déjà associé à un compte utilisateur.');
+        if (target.includes('email')) throw new ConflictError('Cette adresse email est déjà associée à un compte utilisateur.');
+      }
+      throw error;
+    }
+
+    return {
+      institution,
+      credentials: {
+        phone,
+        ...(suppliedEmail ? { email: suppliedEmail } : {}),
+        temporaryPassword,
+      },
+    };
   }
 
   async listForAdmin() { return this.repository.findAllForAdmin(); }

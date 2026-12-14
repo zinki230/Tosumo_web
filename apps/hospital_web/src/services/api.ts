@@ -339,6 +339,10 @@ export const authApi = {
     const res = await client.post('/auth/register/doctor', data)
     return res.data
   },
+  changePassword: async (currentPassword: string, newPassword: string) => {
+    const res = await client.put('/auth/change-password', { currentPassword, newPassword })
+    return res.data
+  },
   logout: () => {
     localStorage.removeItem('tosumo_token')
     localStorage.removeItem('tosumo_user')
