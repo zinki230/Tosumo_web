@@ -2,8 +2,8 @@
   "buildCommand": "npm run build",
   "rewrites": [
     {
-      "source": "/api/:path*",
-      "destination": "https://tosumobackend-production-2848b294.up.railway.app/api/:path*"
+      "source": "/api/(.*)",
+      "destination": "https://tosumobackend-production-2848b294.up.railway.app/api/$1"
     },
     {
       "source": "/(.*)",
