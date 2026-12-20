@@ -15,20 +15,21 @@ import {
   BadgeCheck,
   Building2,
   KeyRound,
+  type LucideIcon,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { authApi } from '../services/api'
 
-const NAV = [
+const NAV: Array<{ to: string; label: string; icon: LucideIcon; permission?: string }> = [
   { to: '/', label: 'Vue générale', icon: LayoutDashboard },
   { to: '/suivi', label: 'Suivi patient', icon: GitBranch },
   { to: '/medecins', label: 'Médecins', icon: Stethoscope },
   { to: '/patients', label: 'Patients', icon: Users },
-  { to: '/rendez-vous', label: 'Rendez-vous', icon: CalendarDays, adminOnly: true },
-  { to: '/comptes', label: 'Comptes', icon: ShieldCheck, adminOnly: true },
-  { to: '/etablissements', label: 'Structures sanitaires', icon: Building2, adminOnly: true },
-  { to: '/verifications', label: 'Vérifier les médecins', icon: BadgeCheck, adminOnly: true },
-  { to: '/journal', label: 'Journal d’audit', icon: ClipboardList, adminOnly: true },
+  { to: '/rendez-vous', label: 'Rendez-vous', icon: CalendarDays, permission: 'appointments.read' },
+  { to: '/comptes', label: 'Comptes', icon: ShieldCheck, permission: 'users.manage' },
+  { to: '/etablissements', label: 'Structures sanitaires', icon: Building2, permission: 'institutions.manage' },
+  { to: '/verifications', label: 'Vérifier les médecins', icon: BadgeCheck, permission: 'doctors.manage' },
+  { to: '/journal', label: 'Journal d’audit', icon: ClipboardList, permission: 'audit.read' },
   { to: '/mot-de-passe', label: 'Mot de passe', icon: KeyRound },
 ]
 
@@ -39,6 +40,8 @@ export default function Layout() {
   try { user = JSON.parse(localStorage.getItem('tosumo_user') ?? '{}') } catch { user = {} }
   const isSystemAdmin = user.role === 'admin' || user.role === 'superadmin'
   const canViewAudit = isSystemAdmin || user.role === 'institution_admin'
+  let permissions: string[] = []
+  try { permissions = JSON.parse(localStorage.getItem('tosumo_permissions') ?? '[]') } catch { permissions = [] }
 
   async function handleLogout() {
     try { await authApi.logoutRemote() } catch { authApi.logout() }
@@ -72,7 +75,7 @@ export default function Layout() {
 
         {/* Nav */}
         <nav className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto">
-          {NAV.filter((item) => !item.adminOnly || isSystemAdmin || (item.to === '/journal' && canViewAudit)).map(({ to, label, icon: Icon }) => (
+          {NAV.filter((item) => !item.permission || isSystemAdmin || canViewAudit && item.to === '/journal' || permissions.includes(item.permission)).map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}

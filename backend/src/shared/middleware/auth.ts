@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { config } from '@shared/config';
 import { JwtPayload, AuthenticatedRequest, UserRole } from '@shared/types';
 import { UnauthorizedError, ForbiddenError } from '@shared/utils/errors';
+import prisma from '@shared/database/prisma';
 
 function extractToken(req: AuthenticatedRequest): string | null {
   const authHeader = req.headers.authorization;
@@ -51,9 +52,21 @@ export function authorize(...roles: UserRole[]) {
     if (!req.user) {
       throw new UnauthorizedError('Authentication required');
     }
-    if (!roles.includes(req.user.role as UserRole)) {
-      throw new ForbiddenError('Insufficient permissions');
-    }
-    next();
+    if (roles.includes(req.user.role as UserRole)) return next();
+    void (async () => {
+      const role = await prisma.adminRole.findUnique({ where: { slug: req.user!.role } });
+      const path = req.originalUrl.split('?')[0].toLowerCase();
+      const method = req.method.toUpperCase();
+      let permission: string | undefined;
+      if (path.includes('/admin/users') || path.includes('/admin/roles') || path.includes('/admin/staff')) permission = 'users.manage';
+      else if (path.includes('/admin/doctors') || path.includes('/doctors/admin')) permission = method === 'GET' ? 'doctors.read' : 'doctors.manage';
+      else if (path.includes('/patients')) permission = method === 'GET' ? 'patients.read' : 'patients.manage';
+      else if (path.includes('/institutions')) permission = 'institutions.manage';
+      else if (path.includes('/appointments')) permission = method === 'GET' ? 'appointments.read' : 'appointments.manage';
+      else if (path.includes('/audit-logs') || path.includes('/tracking')) permission = 'audit.read';
+      else if (path.includes('/dashboard') || path.includes('/stats')) permission = 'dashboard.read';
+      if (!role || !permission || !role.permissions.includes(permission)) throw new ForbiddenError('Insufficient permissions');
+      next();
+    })().catch(next);
   };
 }

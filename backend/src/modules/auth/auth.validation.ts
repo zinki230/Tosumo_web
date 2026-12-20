@@ -24,6 +24,7 @@ export const registerSchema = z.object({
   dateOfBirth: z.string().date().optional(),
   gender: z.string().min(1).optional(),
   city: z.string().min(1).optional(),
+  region: z.string().min(1).optional(),
 });
 
 export const loginSchema = z.object({

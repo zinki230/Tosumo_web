@@ -7,6 +7,7 @@ import '../../../core/services/error_mapper.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/constants/medical_specialties.dart';
 import '../../../domain/models/doctor.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/app_card.dart';
@@ -118,12 +119,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-              TextField(
-                controller: specialtyController,
-                decoration: const InputDecoration(
-                  labelText: 'Spécialité',
-                  prefixIcon: Icon(LucideIcons.stethoscope, size: 20),
-                ),
+              DropdownButtonFormField<String>(
+                value: medicalSpecialties.contains(specialtyController.text) ? specialtyController.text : null,
+                decoration: const InputDecoration(labelText: 'Spécialité', prefixIcon: Icon(LucideIcons.stethoscope, size: 20)),
+                items: medicalSpecialties.map((value) => DropdownMenuItem(value: value, child: Text(value))).toList(),
+                onChanged: (value) => specialtyController.text = value ?? '',
               ),
               const SizedBox(height: 16),
               TextField(

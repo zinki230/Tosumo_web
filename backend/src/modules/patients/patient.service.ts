@@ -287,6 +287,7 @@ export class PatientService {
     emergencyContactName?: string;
     emergencyContactPhone?: string;
     city?: string;
+    region?: string;
     address?: string;
   }) {
     let patient = await this.repository.findByUserId(userId);

@@ -19,11 +19,13 @@ export default function Login() {
       const result = await authApi.login(phone, password)
       const role = result?.data?.user?.role
       const allowedRoles = ['institution_admin', 'admin', 'superadmin']
-      if (!allowedRoles.includes(role)) {
+      const permissions = await authApi.permissions().catch(() => [] as string[])
+      if (!allowedRoles.includes(role) && permissions.length === 0) {
         authApi.logout()
         setError('Ce portail est reserve aux centres hospitaliers et administrateurs. Utilisez un compte centre hospitalier.')
         return
       }
+      localStorage.setItem('tosumo_permissions', JSON.stringify(permissions))
       navigate('/')
     } catch (err: unknown) {
       const msg =

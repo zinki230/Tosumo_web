@@ -14,14 +14,56 @@ const router = Router();
 const auditService = new AuditService();
 const doctorService = new DoctorService();
 const dashboardRoles = [UserRole.ADMIN, UserRole.SUPERADMIN, UserRole.INSTITUTION_ADMIN];
+const rolePermissions = ['dashboard.read', 'patients.read', 'patients.manage', 'doctors.read', 'doctors.manage', 'appointments.read', 'appointments.manage', 'institutions.manage', 'users.manage', 'audit.read', 'reports.export'];
+
+router.get('/me/permissions', authenticate, async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const permissions = req.user!.role === UserRole.SUPERADMIN || req.user!.role === UserRole.ADMIN
+      ? rolePermissions
+      : req.user!.role === UserRole.INSTITUTION_ADMIN
+        ? ['dashboard.read', 'patients.read', 'doctors.read', 'doctors.manage', 'appointments.read', 'audit.read']
+        : (await prisma.adminRole.findUnique({ where: { slug: req.user!.role }, select: { permissions: true } }))?.permissions ?? [];
+    res.json({ success: true, data: permissions });
+  } catch (error) { next(error); }
+});
+
+router.get('/roles', authenticate, authorize(UserRole.SUPERADMIN), async (_req, res, next) => {
+  try { res.json({ success: true, data: await prisma.adminRole.findMany({ orderBy: { name: 'asc' } }) }); } catch (error) { next(error); }
+});
+router.post('/roles', authenticate, authorize(UserRole.SUPERADMIN), async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const name = String(req.body?.name ?? '').trim();
+    const slug = String(req.body?.slug ?? name).trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+    const requestedPermissions: unknown[] = Array.isArray(req.body?.permissions) ? req.body.permissions : [];
+    const permissions: string[] = [...new Set<string>(requestedPermissions.filter((value): value is string => typeof value === 'string' && rolePermissions.includes(value)))];
+    if (name.length < 2 || name.length > 60 || !slug || ['patient', 'doctor', 'admin', 'superadmin', 'institution_admin'].includes(slug)) return res.status(400).json({ success: false, message: 'Nom ou identifiant de rôle invalide' });
+    const role = await prisma.adminRole.create({ data: { name, slug, permissions } });
+    await auditService.logRequest(req, { userId: req.user!.userId, action: 'create_role', entity: 'admin_role', entityId: role.id, description: `Création du rôle ${name}`, metadata: { permissions } });
+    res.status(201).json({ success: true, data: role });
+  } catch (error: any) { if (error?.code === 'P2002') return res.status(409).json({ success: false, message: 'Ce rôle existe déjà' }); next(error); }
+});
+router.put('/roles/:id', authenticate, authorize(UserRole.SUPERADMIN), async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const name = String(req.body?.name ?? '').trim();
+    const requestedPermissions: unknown[] = Array.isArray(req.body?.permissions) ? req.body.permissions : [];
+    const permissions: string[] = [...new Set<string>(requestedPermissions.filter((value): value is string => typeof value === 'string' && rolePermissions.includes(value)))];
+    if (name.length < 2 || name.length > 60) return res.status(400).json({ success: false, message: 'Nom de rôle invalide' });
+    const role = await prisma.adminRole.update({ where: { id: String(req.params.id) }, data: { name, permissions } });
+    await auditService.logRequest(req, { userId: req.user!.userId, action: 'update_role', entity: 'admin_role', entityId: role.id, description: `Modification du rôle ${name}`, metadata: { permissions } });
+    res.json({ success: true, data: role });
+  } catch (error) { next(error); }
+});
 
 router.post('/staff', authenticate, authorize(UserRole.ADMIN, UserRole.SUPERADMIN), async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
+    if (![UserRole.ADMIN, UserRole.SUPERADMIN].includes(req.user!.role as UserRole)) return res.status(403).json({ success: false, message: 'Seuls les administrateurs système peuvent créer des comptes de gestion' });
     const email = String(req.body?.email ?? '').trim().toLowerCase();
     const phone = normalizeCameroonPhone(String(req.body?.phone ?? ''));
     const password = String(req.body?.password ?? '');
     const role = String(req.body?.role ?? '');
-    if (!email.includes('@') || !phone || password.length < 8 || ![UserRole.ADMIN, UserRole.INSTITUTION_ADMIN].includes(role as UserRole)) return res.status(400).json({ success: false, message: 'Email, téléphone, mot de passe (8 caractères minimum) et rôle valides obligatoires' });
+    const customRole = await prisma.adminRole.findUnique({ where: { slug: role } });
+    if (!email.includes('@') || !phone || password.length < 8 || (!customRole && ![UserRole.ADMIN, UserRole.INSTITUTION_ADMIN].includes(role as UserRole))) return res.status(400).json({ success: false, message: 'Email, téléphone, mot de passe (8 caractères minimum) et rôle valides obligatoires' });
+    if (customRole && req.user!.role !== UserRole.SUPERADMIN) return res.status(403).json({ success: false, message: 'Seul un super administrateur peut créer un compte avec un rôle personnalisé' });
     const institutionId = String(req.body?.institutionId ?? '');
     if (role === UserRole.INSTITUTION_ADMIN && !institutionId) return res.status(400).json({ success: false, message: 'Choisissez un établissement pour ce compte' });
     if (role === UserRole.ADMIN && req.user!.role !== UserRole.SUPERADMIN) return res.status(403).json({ success: false, message: 'Seul un super administrateur peut créer un administrateur système' });
@@ -61,12 +103,14 @@ router.put('/users/:id/role', authenticate, authorize(UserRole.ADMIN, UserRole.S
   try {
     const role = String(req.body?.role ?? '');
     const allowed = [UserRole.PATIENT, UserRole.DOCTOR, UserRole.INSTITUTION_ADMIN, UserRole.ADMIN, UserRole.SUPERADMIN];
-    if (!allowed.includes(role as UserRole)) return res.status(400).json({ success: false, message: 'Rôle invalide' });
+    const customRole = await prisma.adminRole.findUnique({ where: { slug: role } });
+    if (!allowed.includes(role as UserRole) && !customRole) return res.status(400).json({ success: false, message: 'Rôle invalide' });
     const id = String(req.params.id);
     if (id === req.user!.userId) return res.status(400).json({ success: false, message: 'Vous ne pouvez pas modifier votre propre rôle' });
     const target = await prisma.user.findUnique({ where: { id } });
     if (!target || target.deletedAt) return res.status(404).json({ success: false, message: 'Compte introuvable' });
     if ([UserRole.ADMIN, UserRole.INSTITUTION_ADMIN, UserRole.SUPERADMIN].includes(role as UserRole) && req.user!.role !== UserRole.SUPERADMIN) return res.status(403).json({ success: false, message: 'Seul un super administrateur peut attribuer un rôle de gestion' });
+    if (customRole && req.user!.role !== UserRole.SUPERADMIN) return res.status(403).json({ success: false, message: 'Seul un super administrateur peut attribuer un rôle personnalisé' });
     if (target.role === UserRole.SUPERADMIN && req.user!.role !== UserRole.SUPERADMIN) return res.status(403).json({ success: false, message: 'Seul un super administrateur peut modifier ce compte' });
     const updated = await prisma.user.update({ where: { id }, data: { role }, select: { id: true, email: true, phone: true, role: true, isActive: true } });
     await auditService.logRequest(req, { userId: req.user!.userId, action: 'change_role', entity: 'user', entityId: id, description: `Rôle du compte ${target.email} modifié`, metadata: { previousRole: target.role, newRole: role } });
@@ -82,6 +126,7 @@ router.put('/users/:id/toggle-status', authenticate, authorize(UserRole.ADMIN, U
     }
     const user = await prisma.user.findUnique({ where: { id: req.params.id as string } });
     if (!user) return res.status(404).json({ success: false, message: 'User not found' });
+    if ([UserRole.ADMIN, UserRole.SUPERADMIN, UserRole.INSTITUTION_ADMIN].includes(user.role as UserRole) && req.user!.role !== UserRole.SUPERADMIN) return res.status(403).json({ success: false, message: 'Seul un super administrateur peut suspendre un compte de gestion' });
 
     const updated = await prisma.user.update({
       where: { id: req.params.id as string },

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { ArrowLeft, UserPlus, Eye, EyeOff, Copy, Check } from 'lucide-react'
 import { institutionsApi } from '../services/api'
 import { PageHeader } from '../components/ui'
+import { medicalSpecialties } from '../constants/medicalSpecialties'
 
 export default function DoctorCreate() {
   const navigate = useNavigate()
@@ -21,24 +22,6 @@ export default function DoctorCreate() {
     specialty: '',
     licenseNumber: '',
   })
-
-  const specialties = [
-    'Médecine générale',
-    'Cardiologie',
-    'Pédiatrie',
-    'Dermatologie',
-    'Gynécologie',
-    'Neurologie',
-    'ORL',
-    'Ophtalmologie',
-    'Dentisterie',
-    'Psychiatrie',
-    'Orthopédie',
-    'Radiologie',
-    'Anesthésiologie',
-    'Chirurgie générale',
-    'Urologie',
-  ]
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     setFormData({ ...formData, [e.target.name]: e.target.value })
@@ -267,7 +250,7 @@ export default function DoctorCreate() {
               className="w-full px-4 py-2.5 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
             >
               <option value="">Sélectionner une spécialité</option>
-              {specialties.map((spec) => (
+              {medicalSpecialties.map((spec) => (
                 <option key={spec} value={spec}>
                   {spec}
                 </option>

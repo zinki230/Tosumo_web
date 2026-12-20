@@ -20,8 +20,6 @@ import PasswordSettings from './pages/PasswordSettings'
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const token = localStorage.getItem('tosumo_token')
   const rawUser = localStorage.getItem('tosumo_user')
-  const allowedRoles = ['institution_admin', 'admin', 'superadmin']
-
   let role = ''
   if (rawUser) {
     try {
@@ -31,7 +29,7 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
     }
   }
 
-  if (!token || !allowedRoles.includes(role)) {
+  if (!token || !role || ['patient', 'doctor'].includes(role)) {
     localStorage.removeItem('tosumo_token')
     localStorage.removeItem('tosumo_user')
     return <Navigate to="/login" replace />
@@ -43,13 +41,17 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 function RequireSystemAdmin({ children }: { children: React.ReactNode }) {
   let role = ''
   try { role = JSON.parse(localStorage.getItem('tosumo_user') ?? '{}')?.role ?? '' } catch { role = '' }
-  return role === 'admin' || role === 'superadmin' ? <>{children}</> : <Navigate to="/" replace />
+  let permissions: string[] = []
+  try { permissions = JSON.parse(localStorage.getItem('tosumo_permissions') ?? '[]') } catch { permissions = [] }
+  return role === 'admin' || role === 'superadmin' || permissions.includes('users.manage') ? <>{children}</> : <Navigate to="/" replace />
 }
 
 function RequireAuditAccess({ children }: { children: React.ReactNode }) {
   let role = ''
   try { role = JSON.parse(localStorage.getItem('tosumo_user') ?? '{}')?.role ?? '' } catch { role = '' }
-  return ['admin', 'superadmin', 'institution_admin'].includes(role) ? <>{children}</> : <Navigate to="/" replace />
+  let permissions: string[] = []
+  try { permissions = JSON.parse(localStorage.getItem('tosumo_permissions') ?? '[]') } catch { permissions = [] }
+  return ['admin', 'superadmin', 'institution_admin'].includes(role) || permissions.includes('audit.read') ? <>{children}</> : <Navigate to="/" replace />
 }
 
 export default function App() {

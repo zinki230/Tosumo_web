@@ -97,6 +97,7 @@ export class AuthService {
               ...(input.dateOfBirth ? { dateOfBirth: new Date(input.dateOfBirth) } : {}),
               ...(input.gender?.trim() ? { gender: input.gender.trim() } : {}),
               ...(input.city?.trim() ? { city: input.city.trim() } : {}),
+              ...(input.region?.trim() ? { region: input.region.trim() } : {}),
               isOnboarded: Boolean(input.firstName?.trim() && input.lastName?.trim() && input.dateOfBirth && input.gender?.trim() && input.city?.trim()),
               onboardingStep: 0,
             },

@@ -18,6 +18,7 @@ class RegistrationState {
   final String gender;
   final String dateOfBirth;
   final String city;
+  final String region;
   final String role;
   final String phone;
   final String email;
@@ -30,6 +31,7 @@ class RegistrationState {
     this.gender = '',
     this.dateOfBirth = '',
     this.city = '',
+    this.region = '',
     this.role = 'patient',
     this.phone = '',
     this.email = '',
@@ -43,6 +45,7 @@ class RegistrationState {
     String? gender,
     String? dateOfBirth,
     String? city,
+    String? region,
     String? role,
     String? phone,
     String? email,
@@ -55,6 +58,7 @@ class RegistrationState {
       gender: gender ?? this.gender,
       dateOfBirth: dateOfBirth ?? this.dateOfBirth,
       city: city ?? this.city,
+      region: region ?? this.region,
       role: role ?? this.role,
       phone: phone ?? this.phone,
       email: email ?? this.email,
@@ -77,6 +81,7 @@ class RegistrationNotifier extends Notifier<RegistrationState> {
     String? gender,
     String? dateOfBirth,
     String? city,
+    String? region,
     String? role,
     String? phone,
     String? email,
@@ -87,6 +92,7 @@ class RegistrationNotifier extends Notifier<RegistrationState> {
       gender: gender,
       dateOfBirth: dateOfBirth,
       city: city,
+      region: region,
       role: role,
       phone: phone,
       email: email,

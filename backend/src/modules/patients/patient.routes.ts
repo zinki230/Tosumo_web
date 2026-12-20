@@ -8,6 +8,35 @@ import prisma from '@shared/database/prisma';
 const router = Router();
 const controller = new PatientController();
 router.delete('/account', authenticate, controller.deleteAccount);
+router.get('/:id/media', authenticate, authorize(UserRole.ADMIN, UserRole.SUPERADMIN, UserRole.INSTITUTION_ADMIN), async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const patientId = String(req.params.id);
+    if (req.user!.role === UserRole.INSTITUTION_ADMIN) {
+      const institutionId = req.user!.institutionId;
+      if (!institutionId || !await prisma.patient.findFirst({ where: { id: patientId, deletedAt: null, OR: [
+        { consultations: { some: { institutionId, deletedAt: null } } },
+        { appointments: { some: { institutionId, deletedAt: null } } },
+      ] }, select: { id: true } })) return res.status(404).json({ success: false, message: 'Patient introuvable' });
+    }
+    const patient = await prisma.patient.findFirst({ where: { id: patientId, deletedAt: null }, select: {
+      profilePhotoUrl: true,
+      medicalBooklets: { where: { deletedAt: null, fileUrl: { not: null } }, select: { id: true, title: true, bookletType: true, fileUrl: true, recordDate: true, createdAt: true } },
+      labResults: { where: { deletedAt: null, resultFileUrl: { not: null } }, select: { id: true, testName: true, resultFileUrl: true, resultDate: true, createdAt: true } },
+      imagingResults: { where: { deletedAt: null }, select: { id: true, imagingType: true, imageUrls: true, reportFileUrl: true, resultDate: true, createdAt: true } },
+    } });
+    if (!patient) return res.status(404).json({ success: false, message: 'Patient introuvable' });
+    const media = [
+      ...(patient.profilePhotoUrl ? [{ id: 'profile', title: 'Photo de profil', type: 'photo', url: patient.profilePhotoUrl, source: 'Profil' }] : []),
+      ...patient.medicalBooklets.flatMap((item) => item.fileUrl ? [{ id: item.id, title: item.title, type: item.bookletType, url: item.fileUrl, date: item.recordDate ?? item.createdAt, source: 'Carnet médical' }] : []),
+      ...patient.labResults.flatMap((item) => item.resultFileUrl ? [{ id: item.id, title: item.testName, type: 'laboratoire', url: item.resultFileUrl, date: item.resultDate ?? item.createdAt, source: 'Résultat de laboratoire' }] : []),
+      ...patient.imagingResults.flatMap((item) => [
+        ...item.imageUrls.map((url, index) => ({ id: `${item.id}-${index}`, title: `Imagerie ${item.imagingType}`, type: 'radiologie', url, date: item.resultDate ?? item.createdAt, source: 'Imagerie médicale' })),
+        ...(item.reportFileUrl ? [{ id: `${item.id}-report`, title: `Compte rendu ${item.imagingType}`, type: 'radiologie', url: item.reportFileUrl, date: item.resultDate ?? item.createdAt, source: 'Compte rendu' }] : []),
+      ]),
+    ];
+    res.json({ success: true, data: media });
+  } catch (error) { next(error); }
+});
 router.get('/', authenticate, authorize(UserRole.ADMIN, UserRole.SUPERADMIN, UserRole.INSTITUTION_ADMIN), async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const limit = Math.min(Number(req.query.limit ?? 100), 500);

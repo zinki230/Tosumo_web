@@ -58,6 +58,7 @@ class _IdentityGenerationScreenState extends ConsumerState<IdentityGenerationScr
     final gender = reg.gender;
     final dateOfBirth = reg.dateOfBirth;
     final city = reg.city;
+    final region = reg.region;
     final phone = reg.phone.trim();
     final email = reg.email.trim().isNotEmpty
         ? reg.email.trim().toLowerCase()
@@ -87,6 +88,7 @@ class _IdentityGenerationScreenState extends ConsumerState<IdentityGenerationScr
           gender: gender,
           dateOfBirth: dateOfBirth,
           city: city,
+          region: region,
           phone: phone,
           firstName: firstName,
           lastName: lastName,

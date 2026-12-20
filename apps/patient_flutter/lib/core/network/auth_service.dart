@@ -98,6 +98,7 @@ class AuthService {
     String? gender,
     String? dateOfBirth,
     String? city,
+    String? region,
     String? phone,
     String? firstName,
     String? lastName,
@@ -114,6 +115,7 @@ class AuthService {
       'dateOfBirth': ?dateOfBirth?.split('T').first,
       'gender': ?gender,
       'city': ?city,
+      'region': ?region,
     });
     if (kDebugMode) print('[REGISTER] Backend registration successful');
     return await _buildAuthResult(response.data);

@@ -106,6 +106,16 @@ export interface Patient {
   lastAppointment?: Appointment
 }
 
+export interface PatientMedia {
+  id: string
+  title: string
+  type: string
+  url: string
+  date?: string | null
+  source?: string
+}
+export interface AdminRole { id: string; slug: string; name: string; permissions: string[] }
+
 export interface Appointment {
   id: string
   patientId: string
@@ -245,6 +255,9 @@ export const adminApi = {
     revenue: number
   },
   users: async () => (unwrapAdminData(await client.get('/admin/users')) as AdminUser[]) ?? [],
+  roles: async () => (unwrapAdminData(await client.get('/admin/roles')) as AdminRole[]) ?? [],
+  createRole: async (data: { name: string; permissions: string[] }) => client.post('/admin/roles', data),
+  updateRole: async (id: string, data: { name: string; permissions: string[] }) => client.put(`/admin/roles/${id}`, data),
   toggleUserStatus: async (id: string) => client.put(`/admin/users/${id}/toggle-status`),
   updateUserRole: async (id: string, role: string) => client.put(`/admin/users/${id}/role`, { role }),
   createStaff: async (data: { email: string; phone: string; password: string; role: string; institutionId?: string }) => client.post('/admin/staff', data),
@@ -326,6 +339,7 @@ export const authApi = {
 
     return res.data
   },
+  permissions: async () => (unwrapAdminData(await client.get('/admin/me/permissions')) as string[]) ?? [],
   registerDoctor: async (data: {
     firstName: string
     lastName: string
@@ -346,6 +360,7 @@ export const authApi = {
   logout: () => {
     localStorage.removeItem('tosumo_token')
     localStorage.removeItem('tosumo_user')
+    localStorage.removeItem('tosumo_permissions')
   },
   logoutRemote: async () => {
     try {
@@ -403,6 +418,10 @@ export const patientsApi = {
   getById: async (id: string): Promise<Patient> => {
     const res = await client.get(`/patients/${id}`)
     return mapPatient(res.data?.data ?? res.data)
+  },
+  getMedia: async (id: string): Promise<PatientMedia[]> => {
+    const res = await client.get(`/patients/${id}/media`)
+    return (res.data?.data ?? []) as PatientMedia[]
   },
 
   getAppointments: async (patientId: string): Promise<Appointment[]> => {

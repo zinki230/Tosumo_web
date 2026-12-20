@@ -8,6 +8,7 @@ import '../../../core/network/doctor_api_endpoints.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/constants/medical_specialties.dart';
 import '../../../domain/models/doctor.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/app_card.dart';
@@ -34,6 +35,11 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
   final _consultationFeeController = TextEditingController();
   final _experienceYearsController = TextEditingController();
   final _cityController = TextEditingController();
+  String _region = '';
+  String? _regionId;
+  List<Map<String, String>> _regions = const [];
+  List<Map<String, String>> _divisions = const [];
+  List<Map<String, String>> _subdivisions = const [];
   final _hospitalController = TextEditingController();
   
   // Multi-select
@@ -71,6 +77,22 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
   void initState() {
     super.initState();
     _loadInstitutions();
+    _loadLocalities();
+  }
+
+  Future<void> _loadLocalities() async {
+    try {
+      final response = await ref.read(apiClientProvider).dio.get('/api/v1/institutions/localities');
+      final payload = response.data is Map && response.data['data'] is Map ? response.data['data'] as Map : response.data as Map;
+      List<Map<String, String>> rows(String key) => (payload[key] as List? ?? []).whereType<Map>().map((item) => {'id': '${item['id'] ?? ''}', 'name': '${item['name_local'] ?? ''}', 'parent': '${item['parent_id'] ?? ''}'}).toList();
+      if (!mounted) return;
+      setState(() { _regions = rows('region'); _divisions = rows('division'); _subdivisions = rows('subdivision'); });
+    } catch (_) { /* The locality selectors remain empty while offline. */ }
+  }
+
+  List<Map<String, String>> get _regionCities {
+    final divisionIds = _divisions.where((item) => item['parent'] == _regionId).map((item) => item['id']).toSet();
+    return _subdivisions.where((item) => divisionIds.contains(item['parent'])).toList();
   }
 
   Future<void> _loadInstitutions() async {
@@ -157,6 +179,10 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
 
       final result =
           await ref.read(doctorRepositoryProvider).updateProfile(doctor);
+      await ref.read(apiClientProvider).dio.put(DoctorApiEndpoints.doctorProfile, data: {
+        'city': _cityController.text.trim(),
+        'region': _region,
+      });
       
       // Update auth state
       ref.read(authProvider.notifier).refreshDoctor(result);
@@ -268,12 +294,12 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
                 'Informations professionnelles',
                 LucideIcons.stethoscope,
                 [
-                  _buildTextField(
-                    controller: _specialtyController,
-                    label: 'Spécialité *',
-                    icon: LucideIcons.stethoscope,
-                    validator: (v) =>
-                        v?.trim().isEmpty ?? true ? 'Champ requis' : null,
+                  DropdownButtonFormField<String>(
+                    value: medicalSpecialties.contains(_specialtyController.text) ? _specialtyController.text : null,
+                    decoration: const InputDecoration(labelText: 'Spécialité *', prefixIcon: Icon(LucideIcons.stethoscope)),
+                    items: medicalSpecialties.map((value) => DropdownMenuItem(value: value, child: Text(value))).toList(),
+                    onChanged: (value) => _specialtyController.text = value ?? '',
+                    validator: (value) => value == null || value.isEmpty ? 'Champ requis' : null,
                   ),
                   _buildTextField(
                     controller: _licenseNumberController,
@@ -295,12 +321,19 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
                     keyboardType: TextInputType.number,
                   ),
                   _buildInstitutionField(),
-                  _buildTextField(
-                    controller: _cityController,
-                    label: 'Ville *',
-                    icon: LucideIcons.mapPin,
-                    validator: (v) =>
-                        v?.trim().isEmpty ?? true ? 'Champ requis' : null,
+                  DropdownButtonFormField<String>(
+                    value: _regions.any((item) => item['id'] == _regionId) ? _regionId : null,
+                    decoration: const InputDecoration(labelText: 'Région *', prefixIcon: Icon(LucideIcons.mapPin)),
+                    items: _regions.map((item) => DropdownMenuItem(value: item['id'], child: Text(item['name'] ?? ''))).toList(),
+                    onChanged: (id) { if (id == null) return; setState(() { _regionId = id; _region = _regions.firstWhere((item) => item['id'] == id)['name'] ?? ''; _cityController.clear(); }); },
+                    validator: (value) => value == null ? 'Champ requis' : null,
+                  ),
+                  DropdownButtonFormField<String>(
+                    value: _regionCities.any((item) => item['name'] == _cityController.text) ? _cityController.text : null,
+                    decoration: const InputDecoration(labelText: 'Arrondissement *', prefixIcon: Icon(LucideIcons.mapPin)),
+                    items: _regionCities.map((item) => DropdownMenuItem(value: item['name'], child: Text(item['name'] ?? ''))).toList(),
+                    onChanged: (value) => _cityController.text = value ?? '',
+                    validator: (value) => value == null ? 'Champ requis' : null,
                   ),
                 ],
               ),

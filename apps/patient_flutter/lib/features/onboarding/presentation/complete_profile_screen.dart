@@ -29,6 +29,11 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
   String? _gender;
   String _city = 'Yaoundé';
   List<String> _cities = const ['Yaoundé', 'Douala'];
+  String? _regionId;
+  String _region = 'Centre';
+  List<Map<String, String>> _regions = const [];
+  List<Map<String, String>> _divisions = const [];
+  List<Map<String, String>> _subdivisions = const [];
   bool _saving = false;
   String? _error;
 
@@ -42,12 +47,24 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
       final payload = responseBody is Map && responseBody['data'] is Map
           ? responseBody['data']
           : responseBody;
-      final subdivisions = payload is Map ? payload['subdivision'] : null;
-      if (subdivisions is List) {
-        final names = subdivisions.map((item) => item is Map ? item['name_local']?.toString() ?? '' : '').where((name) => name.isNotEmpty).toSet().toList()..sort();
-        if (mounted && names.isNotEmpty) setState(() { _cities = names; if (!_cities.contains(_city)) _city = _cities.first; });
+      if (payload is Map) {
+        List<Map<String, String>> rows(String key) => (payload[key] as List? ?? []).whereType<Map>().map((item) => {'id': '${item['id'] ?? ''}', 'name': '${item['name_local'] ?? ''}', 'parent': '${item['parent_id'] ?? ''}'}).toList();
+        final regions = rows('region'); final divisions = rows('division'); final subdivisions = rows('subdivision');
+        if (mounted && regions.isNotEmpty) setState(() {
+          _regions = regions; _divisions = divisions; _subdivisions = subdivisions;
+          final matches = regions.where((item) => item['name'] == _region).toList();
+          final chosen = matches.isNotEmpty ? matches.first : regions.first;
+          _regionId = chosen['id']; _region = chosen['name'] ?? '';
+          _cities = _citiesForRegion(chosen['id'] ?? '');
+          if (!_cities.contains(_city)) _city = _cities.isNotEmpty ? _cities.first : '';
+        });
       }
     } catch (_) { /* Keep the common-city fallback when offline. */ }
+  }
+
+  List<String> _citiesForRegion(String regionId) {
+    final divisionIds = _divisions.where((item) => item['parent'] == regionId).map((item) => item['id']).toSet();
+    return _subdivisions.where((item) => divisionIds.contains(item['parent'])).map((item) => item['name'] ?? '').where((name) => name.isNotEmpty).toSet().toList()..sort();
   }
 
   @override
@@ -78,6 +95,7 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
         'dateOfBirth': dateOfBirth,
         'gender': _gender,
         'city': _city,
+        'region': _region,
       });
       final pid = ref.read(patientProvider).patientId ?? '';
       final id = pid.isNotEmpty ? pid : (ref.read(authProvider).patient?.id ?? '');
@@ -185,13 +203,20 @@ class _CompleteProfileScreenState extends ConsumerState<CompleteProfileScreen> {
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
-                value: _city,
+                value: _regions.any((item) => item['id'] == _regionId) ? _regionId : null,
+                decoration: const InputDecoration(labelText: 'Région', prefixIcon: Icon(LucideIcons.mapPin, size: 16)),
+                items: _regions.map((item) => DropdownMenuItem(value: item['id'], child: Text(item['name'] ?? ''))).toList(),
+                onChanged: (id) { if (id == null) return; setState(() { _regionId = id; _region = _regions.firstWhere((item) => item['id'] == id)['name'] ?? ''; _cities = _citiesForRegion(id); _city = _cities.isNotEmpty ? _cities.first : ''; }); },
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                value: _cities.contains(_city) ? _city : null,
                 decoration: InputDecoration(
-                  labelText: t?.t('registration.city') ?? 'Ville',
+                  labelText: 'Arrondissement',
                   prefixIcon: const Icon(LucideIcons.mapPin, size: 16),
                 ),
                 items: _cities.map((city) => DropdownMenuItem(value: city, child: Text(city))).toList(),
-                onChanged: (v) => setState(() => _city = v ?? 'Yaounde'),
+                onChanged: (v) => setState(() => _city = v ?? ''),
               ),
               const SizedBox(height: 16),
               if (_error != null)

@@ -4,9 +4,10 @@ import {
   ArrowLeft, User, Phone, Mail, MapPin,
   Droplets, AlertTriangle, Pill, Heart,
   Calendar, Stethoscope, Activity,
+  FileImage,
 } from 'lucide-react'
 import {
-  patientsApi, trackingApi, type Patient, type Appointment, type TrackingEntry,
+  patientsApi, trackingApi, type Patient, type Appointment, type TrackingEntry, type PatientMedia,
 } from '../services/api'
 import {
   Avatar, Badge, PageLoader, ErrorBanner,
@@ -19,6 +20,7 @@ export default function PatientDetail() {
   const [patient, setPatient] = useState<Patient | null>(null)
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [treatingDoctors, setTreatingDoctors] = useState<TrackingEntry[]>([])
+  const [media, setMedia] = useState<PatientMedia[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -26,10 +28,11 @@ export default function PatientDetail() {
     if (!id) return
     ;(async () => {
       try {
-        const [p, appts, tracking] = await Promise.all([
+        const [p, appts, tracking, patientMedia] = await Promise.all([
           patientsApi.getById(id),
           patientsApi.getAppointments(id).catch(() => [] as Appointment[]),
           trackingApi.getAll().catch(() => [] as TrackingEntry[]),
+          patientsApi.getMedia(id).catch(() => [] as PatientMedia[]),
         ])
         setPatient(p)
         setAppointments(
@@ -37,6 +40,7 @@ export default function PatientDetail() {
             (a, b) => new Date(b.appointmentDate).getTime() - new Date(a.appointmentDate).getTime(),
           ),
         )
+        setMedia(patientMedia)
         // Doctors who follow this patient (deduped by doctor)
         const seen = new Set<string>()
         const entries = tracking
@@ -100,6 +104,14 @@ export default function PatientDetail() {
                 <InfoLine icon={MapPin} label="Ville" value={patient.city} />
               )}
             </div>
+          </div>
+
+          <div className="card overflow-hidden">
+            <div className="flex items-center gap-2 border-b border-slate-100 px-5 py-4">
+              <FileImage size={16} className="text-primary-600" />
+              <h2 className="text-sm font-semibold text-slate-700">Documents et médias ({media.length})</h2>
+            </div>
+            {media.length === 0 ? <p className="p-5 text-sm text-slate-500">Aucun document patient enregistré.</p> : <div className="grid gap-3 p-4 sm:grid-cols-2">{media.map((item) => <a key={item.id} href={item.url} target="_blank" rel="noreferrer" className="rounded-lg border border-slate-200 p-3 hover:border-primary-300"><p className="truncate text-sm font-medium text-slate-800">{item.title}</p><p className="mt-1 text-xs text-slate-500">{item.source ?? item.type}{item.date ? ` · ${formatDate(item.date)}` : ''}</p>{/\.(png|jpe?g|gif|webp)(\?|$)/i.test(item.url) && <img src={item.url} alt={item.title} loading="lazy" className="mt-3 h-36 w-full rounded object-cover" />}</a>)}</div>}
           </div>
 
           {/* Medical info */}
