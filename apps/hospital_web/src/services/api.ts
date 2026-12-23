@@ -1,7 +1,7 @@
 import axios from 'axios'
 
 // ── Configuration de l'URL API ──────────────────────────────────────────────
-const PRODUCTION_API_BASE_URL = 'https://tosumobackend-production.up.railway.app/api/v1'
+const PRODUCTION_API_BASE_URL = 'https://tosumobackend-production-2848b294.up.railway.app/api/v1'
 
 const getApiBaseUrl = (): string => {
   const configured = import.meta.env?.VITE_API_BASE_URL?.trim()

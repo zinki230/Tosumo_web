@@ -819,7 +819,7 @@ JWT_ACCESS_EXPIRY=15m
 JWT_REFRESH_EXPIRY=7d
 
 # Flutter Apps
-API_BASE_URL=https://tosumo-production.up.railway.app
+API_BASE_URL=https://tosumobackend-production-2848b294.up.railway.app
 ```
 
 ---

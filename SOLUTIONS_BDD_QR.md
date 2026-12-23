@@ -515,7 +515,7 @@ if (kDebugMode) {
 3. **Vérifier configuration backend**:
    ```bash
    # Backend doit être accessible
-   curl https://tosumo-production.up.railway.app/health
+   curl https://tosumobackend-production-2848b294.up.railway.app/health
    
    # Doit retourner: {"status":"ok","database":"connected"}
    ```

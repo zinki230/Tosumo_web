@@ -7,7 +7,7 @@ Le portail hospitalier, l’application patient et l’application médecin util
 - Dépôt : `zinki230/tosumo_web`
 - Répertoire racine : `apps/hospital_web`
 - Framework : Vite
-- Variable de production : `VITE_API_BASE_URL=https://tosumo-production.up.railway.app/api/v1`
+- Variable de production : `VITE_API_BASE_URL=https://tosumobackend-production-2848b294.up.railway.app/api/v1`
 - Commande de build : `npm run build`
 - Répertoire de sortie : `dist`
 
@@ -15,6 +15,6 @@ Le fichier `.env.production` et la variable Vercel `VITE_API_BASE_URL` doivent p
 
 ## API partagée
 
-L’API de production est hébergée sur Railway à `https://tosumo-production.up.railway.app`. Elle sert les applications web et mobiles avec les mêmes comptes et données. Les parcours du portail utilisent notamment les statistiques administrateur, les médecins, les patients, les rendez-vous et les institutions. La création d’un médecin depuis le portail crée son compte et son profil dans cette API ; il peut ensuite se connecter dans l’application médecin avec le numéro enregistré et compléter son profil.
+L’API de production est hébergée sur Railway à `https://tosumobackend-production-2848b294.up.railway.app`. Elle sert les applications web et mobiles avec les mêmes comptes et données. Les parcours du portail utilisent notamment les statistiques administrateur, les médecins, les patients, les rendez-vous et les institutions. La création d’un médecin depuis le portail crée son compte et son profil dans cette API ; il peut ensuite se connecter dans l’application médecin avec le numéro enregistré et compléter son profil.
 
 Ne pas ajouter de mot de passe, jeton ou URI privée de base de données aux fichiers du dépôt. Configurer les secrets uniquement dans les paramètres sécurisés du service qui en a besoin.

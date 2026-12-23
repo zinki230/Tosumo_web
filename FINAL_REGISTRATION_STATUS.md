@@ -361,7 +361,7 @@ Working Directory: backend/
 
 ### API Base URL
 - **Local Development:** `http://localhost:3000`
-- **Production:** `https://tosumo-production.up.railway.app`
+- **Production:** `https://tosumobackend-production-2848b294.up.railway.app`
 
 ### Database
 - **Type:** MongoDB Atlas
