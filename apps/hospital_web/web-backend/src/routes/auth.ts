@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { User } from '../models/User'
 import { Institution } from '../models/Institution'
 import { authMiddleware, AuthenticatedRequest } from '../middleware/auth'
+import { normalizeCameroonPhone, phoneLookupCandidates } from '../utils/phone'
 
 const router = Router()
 
@@ -45,11 +46,11 @@ function generateTokens(userId: string, role: string, institutionId?: string) {
   }
 
   const accessToken = jwt.sign(payload, process.env.JWT_ACCESS_SECRET!, {
-    expiresIn: process.env.JWT_ACCESS_EXPIRES_IN as string || '15m'
+    expiresIn: (process.env.JWT_ACCESS_EXPIRES_IN || '15m') as jwt.SignOptions['expiresIn']
   })
 
   const refreshToken = jwt.sign(payload, process.env.JWT_REFRESH_SECRET!, {
-    expiresIn: process.env.JWT_REFRESH_EXPIRES_IN as string || '7d'
+    expiresIn: (process.env.JWT_REFRESH_EXPIRES_IN || '7d') as jwt.SignOptions['expiresIn']
   })
 
   return { accessToken, refreshToken }
@@ -61,9 +62,20 @@ function generateTokens(userId: string, role: string, institutionId?: string) {
 router.post('/login', async (req, res, next) => {
   try {
     const { phone, password } = loginSchema.parse(req.body)
+    const normalizedPhone = normalizeCameroonPhone(phone)
+
+    if (!normalizedPhone) {
+      return res.status(400).json({
+        success: false,
+        message: 'Numéro de téléphone camerounais invalide.'
+      })
+    }
 
     // Find user
-    const user = await User.findOne({ phone, isActive: true })
+    const user = await User.findOne({
+      phone: { $in: phoneLookupCandidates(phone) },
+      isActive: true
+    })
       .populate('createdInstitutions')
 
     if (!user) {
@@ -121,10 +133,17 @@ router.post('/login', async (req, res, next) => {
 router.post('/register/institution', async (req, res, next) => {
   try {
     const input = registerInstitutionSchema.parse(req.body)
+    const normalizedPhone = normalizeCameroonPhone(input.phone)
+    if (!normalizedPhone) {
+      return res.status(400).json({
+        success: false,
+        message: 'Numéro de téléphone camerounais invalide.'
+      })
+    }
 
     // Check if phone/email already exists
     const existingUser = await User.findOne({
-      $or: [{ phone: input.phone }, { email: input.email }]
+      $or: [{ phone: normalizedPhone }, { email: input.email }]
     })
 
     if (existingUser) {
@@ -140,7 +159,7 @@ router.post('/register/institution', async (req, res, next) => {
 
     // Create user and institution
     const user = new User({
-      phone: input.phone,
+      phone: normalizedPhone,
       email: input.email,
       passwordHash,
       role: 'institution_admin',
@@ -151,7 +170,7 @@ router.post('/register/institution', async (req, res, next) => {
     const institution = new Institution({
       name: input.name,
       type: input.type,
-      phone: input.phone,
+      phone: normalizedPhone,
       email: input.email,
       city: input.city,
       region: input.region,
@@ -201,6 +220,13 @@ router.post('/register/doctor', authMiddleware, async (req: AuthenticatedRequest
     }
 
     const input = registerDoctorSchema.parse(req.body)
+    const normalizedPhone = normalizeCameroonPhone(input.phone)
+    if (!normalizedPhone) {
+      return res.status(400).json({
+        success: false,
+        message: 'Numéro de téléphone camerounais invalide.'
+      })
+    }
 
     // Verify institution belongs to user
     if (input.institutionId !== req.user.institutionId) {
@@ -212,7 +238,7 @@ router.post('/register/doctor', authMiddleware, async (req: AuthenticatedRequest
 
     // Check if doctor already exists
     const existingUser = await User.findOne({
-      $or: [{ phone: input.phone }, ...(input.email ? [{ email: input.email }] : [])]
+      $or: [{ phone: normalizedPhone }, ...(input.email ? [{ email: input.email }] : [])]
     })
 
     if (existingUser) {
@@ -228,7 +254,7 @@ router.post('/register/doctor', authMiddleware, async (req: AuthenticatedRequest
 
     // Create doctor user
     const user = new User({
-      phone: input.phone,
+      phone: normalizedPhone,
       email: input.email,
       passwordHash,
       role: 'doctor',

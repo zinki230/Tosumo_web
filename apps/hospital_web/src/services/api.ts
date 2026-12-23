@@ -1,15 +1,18 @@
 import axios from 'axios'
 
 // ── Configuration de l'URL API ──────────────────────────────────────────────
-const PRODUCTION_API_BASE_URL = 'https://tosumobackend-production-2848b294.up.railway.app/api/v1'
+const PRODUCTION_API_BASE_URL = 'https://tosumobackend-production.up.railway.app/api/v1'
 
 const getApiBaseUrl = (): string => {
+  const configured = import.meta.env?.VITE_API_BASE_URL?.trim()
+  if (configured) return configured
+
   if (typeof window !== 'undefined' && window.location.hostname !== 'localhost') {
-    // Production connects to the Railway API directly. Railway explicitly allows Vercel origins.
+    // Production connects to the shared Railway API directly.
     return PRODUCTION_API_BASE_URL
   }
 
-  return import.meta.env?.VITE_API_BASE_URL ?? 'http://localhost:4000/api/v1'
+  return 'http://localhost:4000/api/v1'
 }
 
 // ── Base client ──────────────────────────────────────────────────────────────
@@ -28,7 +31,10 @@ client.interceptors.request.use((config) => {
 client.interceptors.response.use(
   (res) => res,
   async (err) => {
-    if (err.response?.status === 401) {
+    // A bad login is a normal form error. Do not reload the page here, or the
+    // Login screen loses the server message before it can display it.
+    const isLoginRequest = err.config?.url?.includes('/auth/login')
+    if (err.response?.status === 401 && !isLoginRequest) {
       localStorage.removeItem('tosumo_token')
       localStorage.removeItem('tosumo_user')
       window.location.href = '/login'
@@ -328,7 +334,8 @@ export const institutionsApi = {
 // ── Auth ─────────────────────────────────────────────────────────────────────
 export const authApi = {
   login: async (phone: string, password: string) => {
-    const res = await client.post('/auth/login', { phone, password })
+    const normalizedPhone = phone.trim().replace(/[\s-]/g, '')
+    const res = await client.post('/auth/login', { phone: normalizedPhone, password })
     const token = res.data?.data?.tokens?.accessToken ?? res.data?.data?.accessToken ?? res.data?.accessToken
     const user = res.data?.data?.user as AuthUser | undefined
 
