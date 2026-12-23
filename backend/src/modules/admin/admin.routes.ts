@@ -126,6 +126,9 @@ router.put('/users/:id/toggle-status', authenticate, authorize(UserRole.ADMIN, U
     }
     const user = await prisma.user.findUnique({ where: { id: req.params.id as string } });
     if (!user) return res.status(404).json({ success: false, message: 'User not found' });
+    if (user.role === UserRole.SUPERADMIN) {
+      return res.status(403).json({ success: false, message: 'Un compte superadmin ne peut pas être suspendu' });
+    }
     if ([UserRole.ADMIN, UserRole.SUPERADMIN, UserRole.INSTITUTION_ADMIN].includes(user.role as UserRole) && req.user!.role !== UserRole.SUPERADMIN) return res.status(403).json({ success: false, message: 'Seul un super administrateur peut suspendre un compte de gestion' });
 
     const updated = await prisma.user.update({
